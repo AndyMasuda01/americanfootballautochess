@@ -27,7 +27,8 @@ export const ATHLETES: AthleteDefinition[] = [
   // Tier 1 (gray)
   athlete('qb_tad', 'Chip Dalrymple', 'QB', [], 1, 1.0, r(60, 52, 55, 18, 20, 70, 66), ['short_game', 'play_action']),
   athlete('rb_june', 'Duke "The Juice" Harrington', 'RB', ['S'], 1, 1.0, r(80, 68, 55, 46, 34, 28, 60), ['power_run', 'short_game'], 'Juice'),
-  athlete('wr_lane', 'Velocity Jones', 'WR', ['CB'], 1, 0.95, r(84, 46, 68, 58, 24, 30, 60), ['short_game', 'air_raid']),
+  // Early-game slot: quick enough to win underneath, not a burner. Stars scale softly so he doesn't midgame snowball.
+  athlete('wr_lane', 'Velocity Jones', 'WR', ['CB'], 1, 0.85, r(76, 42, 58, 48, 22, 26, 52), ['short_game', 'air_raid']),
   athlete('ol_gus', 'Gus Haverford', 'OL', ['DL'], 1, 0.9, r(42, 78, 38, 28, 82, 18, 40), ['power_run']),
   athlete('dl_moss', 'Moss Brickhouse', 'DL', ['OL'], 1, 0.95, r(56, 80, 30, 34, 68, 18, 42), ['pressure', 'zone_soft'], 'Brickhouse'),
   athlete('lb_ash', 'Tanner Walsh', 'LB', ['TE'], 1, 0.9, r(70, 72, 40, 64, 48, 36, 58), ['zone_soft', 'cover2']),
