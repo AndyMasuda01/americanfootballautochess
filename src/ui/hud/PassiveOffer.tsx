@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import type { MatchAction } from '../../app/matchReducer.ts'
 import { playSound } from '../../audio/sfx.ts'
 import { CATEGORY_COLORS, CATEGORY_LABELS, PASSIVE_BY_ID, QUARTERS } from '../../data/passives.ts'
@@ -100,28 +101,53 @@ export function PassiveOfferModal({ offer, owned, dispatch }: { offer: PassiveOf
   )
 }
 
-/** A row of owned passive badges with hover descriptions. */
+const TIP_W = 230
+
+/**
+ * A row of owned passive badges with hover descriptions. The tip is portaled to the body so panels can't clip it, and
+ * opens toward the middle of the screen.
+ */
 export function PassiveTray({ passives, small }: { passives: OwnedPassive[]; small?: boolean }) {
+  const [hover, setHover] = useState<{ p: OwnedPassive; rect: DOMRect } | null>(null)
   if (!passives.length) return null
+  const tip = hover && PASSIVE_BY_ID[hover.p.id]
+  let style: CSSProperties | undefined
+  if (hover) {
+    const r = hover.rect
+    const vw = window.innerWidth
+    style =
+      r.left > vw / 2
+        ? { left: Math.max(8, r.left - TIP_W - 10), top: r.top + r.height / 2, transform: 'translateY(-50%)' }
+        : { left: Math.min(vw - TIP_W - 8, Math.max(8, r.left + r.width / 2 - TIP_W / 2)), top: r.bottom + 8 }
+  }
   return (
     <span className={`ptray${small ? ' is-small' : ''}`} data-testid={small ? undefined : 'passive-tray'}>
       {passives.map((p) => {
         const def = PASSIVE_BY_ID[p.id]
         if (!def) return null
-        const short = QUARTERS[p.quarter - 1]!.short
         return (
-          <span key={p.id} className="ptray__badge" style={{ ['--cat' as string]: CATEGORY_COLORS[def.category] }} data-passive={p.id}>
+          <span
+            key={p.id}
+            className="ptray__badge"
+            style={{ ['--cat' as string]: CATEGORY_COLORS[def.category] }}
+            data-passive={p.id}
+            onMouseEnter={(e) => setHover({ p, rect: e.currentTarget.getBoundingClientRect() })}
+            onMouseLeave={() => setHover(null)}
+          >
             {def.icon}
-            {!small && (
-              <span className="ptray__tip panel">
-                <b>{def.name}</b> <em>({short} • {CATEGORY_LABELS[def.category]})</em>
-                <br />
-                {def.text(p.quarter)}
-              </span>
-            )}
           </span>
         )
       })}
+      {hover &&
+        tip &&
+        createPortal(
+          <span className="ptray__tip panel" style={{ ...style, width: TIP_W }} data-testid="passive-tip">
+            <b>{tip.name}</b> <em>({QUARTERS[hover.p.quarter - 1]!.short} • {CATEGORY_LABELS[tip.category]})</em>
+            <br />
+            {tip.text(hover.p.quarter)}
+          </span>,
+          document.body,
+        )}
     </span>
   )
 }

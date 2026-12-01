@@ -28,8 +28,14 @@ test('kickoff passive popup: 3 cards, hide/show, Ready waits, pick lands in the 
   await expect(page.getByTestId('passive-tray').locator(`[data-passive="${id}"]`)).toBeVisible()
   await expect(page.getByTestId('quarter')).toHaveText('Q1')
   await page.getByTestId('passive-tray').locator(`[data-passive="${id}"]`).hover()
+  await expect(page.getByTestId('passive-tip')).toBeVisible()
   await page.waitForTimeout(300)
   await page.screenshot({ path: 'tests/output/passive_tray.png' })
+  // The lobby list shows every coach's passives, with the same description on hover.
+  await page.getByTestId('player-human').locator(`[data-passive="${id}"]`).hover()
+  await expect(page.getByTestId('passive-tip')).toBeVisible()
+  await expect(page.getByTestId('passive-tip')).not.toBeEmpty()
+  await page.screenshot({ path: 'tests/output/passive_lobby_tip.png' })
   expect(realErrors(c)).toEqual([])
 })
 

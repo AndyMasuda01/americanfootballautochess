@@ -49,6 +49,22 @@ test('shop cards show portraits, tiers and a tooltip', async ({ page }) => {
   await expect(page.getByTestId('athlete-tooltip')).toBeVisible()
 })
 
+test('locking a shop card keeps that athlete through a reroll', async ({ page }) => {
+  await openMatch(page)
+  const shopState = () => page.evaluate(() => window.__gridiron!.getState().shop.offers)
+  const before = await shopState()
+  await page.getByTestId('shop-offer-1').hover()
+  await page.getByTestId('lock-offer-1').click()
+  await expect(page.getByTestId('lock-offer-1')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('shop-offer-1')).toHaveClass(/is-locked/)
+  await page.screenshot({ path: 'tests/output/shop_lock.png' })
+  await page.getByTestId('reroll').click()
+  await expect.poll(async () => (await shopState())[0]?.offerId).not.toBe(before[0]?.offerId)
+  const after = await shopState()
+  expect(after[1]?.offerId).toBe(before[1]?.offerId)
+  expect((await human(page)).board.roster).toHaveLength(0)
+})
+
 test('Buy XP levels up and shifts the shop odds', async ({ page }) => {
   await openMatch(page)
   await expect(page.getByTestId('coach-level')).toHaveText('1')

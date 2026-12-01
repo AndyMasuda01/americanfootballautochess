@@ -11,7 +11,7 @@ import { mergeAll, wouldUpgradeTo } from '../../../src/sim/merge.ts'
 import { createInitialPool } from '../../../src/sim/pool.ts'
 import { createRng } from '../../../src/sim/rng.ts'
 import { teamModsFor } from '../../../src/sim/schemes.ts'
-import { baseIncome, buyOffer, createShopOffers, initShop, interestGold, nextStreak, refreshShopForRound, roundIncome, sellValue, streakBonus, toggleShopLock } from '../../../src/sim/shop.ts'
+import { baseIncome, buyOffer, createShopOffers, initShop, interestGold, nextStreak, refreshShopForRound, rerollShop, roundIncome, sellValue, streakBonus, toggleOfferLock, toggleShopLock } from '../../../src/sim/shop.ts'
 import type { AthleteInstance, CoachState } from '../../../src/sim/types.ts'
 
 function coachWith(defs: string[], level = 9, gold = 0): CoachState {
@@ -185,6 +185,40 @@ describe('economy and leveling', () => {
     expect(kept.offers).toEqual(shop.offers)
     expect(kept.locked).toBe(false)
     expect(refreshShopForRound(kept, pool, 3, 11).offers).not.toEqual(shop.offers)
+  })
+
+  it('a locked offer stays in its slot through rerolls and new rounds until bought or unlocked', () => {
+    const pool = createInitialPool()
+    const start = initShop(pool, 3, 9)
+    const target = start.offers[2]!
+    let shop = toggleOfferLock(start, target.offerId)
+    expect(shop.offers[2]!.locked).toBe(true)
+
+    const coach = { ...coachWith([]), gold: 50 }
+    const rolled = rerollShop(coach, shop, pool, 77)
+    if ('error' in rolled) throw new Error(rolled.error)
+    expect(rolled.shop.offers[2]).toEqual(shop.offers[2])
+    expect(rolled.shop.offers.filter((o, i) => i !== 2 && o?.offerId === start.offers[i]?.offerId)).toHaveLength(0)
+
+    shop = refreshShopForRound(rolled.shop, pool, 3, 10)
+    expect(shop.offers[2]).toEqual(rolled.shop.offers[2])
+    shop = refreshShopForRound(shop, pool, 3, 11)
+    expect(shop.offers[2]!.offerId).toBe(target.offerId)
+
+    const bought = buyOffer(coach, shop, pool, target.offerId)
+    if (bought.error) throw new Error(bought.error)
+    expect(refreshShopForRound(bought.shop, bought.pool, 3, 12).offers[2]?.offerId).not.toBe(target.offerId)
+    const unlocked = toggleOfferLock(shop, target.offerId)
+    expect(refreshShopForRound(unlocked, pool, 3, 12).offers[2]?.offerId).not.toBe(target.offerId)
+  })
+
+  it('a locked offer is dropped once the shared pool runs out of that athlete', () => {
+    const pool = createInitialPool()
+    const shop = initShop(pool, 3, 9)
+    const target = shop.offers[0]!
+    const locked = toggleOfferLock(shop, target.offerId)
+    const drained = { ...pool, [target.athleteDefinitionId]: 0 }
+    expect(refreshShopForRound(locked, drained, 3, 10).offers[0]?.offerId).not.toBe(target.offerId)
   })
 })
 

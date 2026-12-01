@@ -1,4 +1,3 @@
-import { faceDecalUrl } from '../../data/art.ts'
 import { lookForAthlete, type TeamColors } from '../../data/athleteLooks.ts'
 import { ATHLETE_BY_ID, TIER_COLORS } from '../../data/athletes.ts'
 import type { AthleteInstance, FieldUnit } from '../../sim/types.ts'
@@ -17,7 +16,6 @@ export function optionsForInstance(inst: AthleteInstance, team: TeamColors): Act
     look: lookForAthlete(def.id, inst.instanceId, def.primaryPosition),
     team,
     walkOn: false,
-    faceUrl: faceDecalUrl(def.artId),
     name: shortName(def.displayName),
     stars: inst.stars,
     tierColor: TIER_COLORS[def.cost],
@@ -32,7 +30,6 @@ export function optionsForUnit(u: FieldUnit, team: TeamColors): ActorOptions {
     look: lookForAthlete(u.definitionId, u.uid, u.position),
     team,
     walkOn: !def,
-    faceUrl: def ? faceDecalUrl(def.artId) : null,
     name: def ? shortName(def.displayName) : 'Walk-on',
     stars,
     tierColor: def ? TIER_COLORS[def.cost] : '#5b6270',

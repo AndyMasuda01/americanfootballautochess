@@ -17,6 +17,7 @@ import {
   skipCombat,
   tick,
   toggleLock,
+  toggleOfferLock,
   unplaceAthlete,
   type MatchControllerState,
   type TestFlags,
@@ -30,6 +31,7 @@ export type MatchAction =
   | { type: 'reroll' }
   | { type: 'buyXp' }
   | { type: 'toggleLock' }
+  | { type: 'lockOffer'; offerId: string }
   | { type: 'select'; instanceId: string | null }
   | { type: 'setSide'; side: Side }
   | { type: 'place'; side: Side; instanceId: string; hex: Hex }
@@ -60,6 +62,8 @@ export function matchReducer(state: MatchControllerState, action: MatchAction): 
       return buyXp(state)
     case 'toggleLock':
       return toggleLock(state)
+    case 'lockOffer':
+      return toggleOfferLock(state, action.offerId)
     case 'select':
       return selectAthlete(state, action.instanceId)
     case 'setSide':

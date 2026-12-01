@@ -109,8 +109,8 @@ export function PlayerList({ state, opponentId }: { state: MatchControllerState;
             key={c.id}
             className={cls}
             data-testid={`player-${c.id}`}
-            disabled={state.phase !== 'prep'}
-            onClick={() => setUi({ scoutingId: me || scouting === c.id ? null : c.id })}
+            aria-disabled={state.phase !== 'prep'}
+            onClick={() => state.phase === 'prep' && setUi({ scoutingId: me || scouting === c.id ? null : c.id })}
           >
             <span className="player__avatar">{c.displayName.slice(0, 2).toUpperCase()}</span>
             <span>

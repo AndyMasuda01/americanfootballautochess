@@ -108,6 +108,8 @@ export type ShopOffer = {
   offerId: string
   athleteDefinitionId: string
   cost: number
+  /** Kept in its slot through rerolls and new rounds until bought or unlocked. */
+  locked?: boolean
 }
 
 export type ShopState = {

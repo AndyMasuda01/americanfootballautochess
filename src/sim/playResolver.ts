@@ -4,6 +4,7 @@ import { ROLE_LABELS } from './hex.ts'
 import {
   ballFlight,
   easeBetween,
+  lerpVec,
   polyline,
   pursue,
   round3,
@@ -210,19 +211,29 @@ type CarrierResult = {
   end: Vec
   touchdown: boolean
   tackler: FieldUnit | null
-  jukes: { t: number; defender: FieldUnit; at: Vec }[]
+  jukes: { t: number; defender: FieldUnit; at: Vec; trail: TrailPoint[] }[]
   /** Diving attempts by pursuers who were a step short; `made` means the dive was the tackle. */
-  dives: { t: number; defender: FieldUnit; at: Vec; made: boolean }[]
+  dives: { t: number; defender: FieldUnit; at: Vec; made: boolean; trail: TrailPoint[]; launch: Vec; hit: Vec }[]
+  /** Where the tackler ran from (his chase), so the presentation never outruns his speed. */
+  tacklerTrail: TrailPoint[]
   contactT: number
   fumble: boolean
 }
 
-type ChaseCandidate = { u: FieldUnit; pos: Vec; eligibleT: number; diveChecked?: boolean }
+type ChaseCandidate = { u: FieldUnit; pos: Vec; eligibleT: number }
 
-/** How far past a pursuer's reach a dive can still get a hand on the carrier (yards). */
-const DIVE_REACH = 1.8
+type TrailPoint = { t: number; p: Vec }
+/** A pursuer's chase: he runs straight lines at `vd` from the last trail point, which is where he is drawn. */
+type Chase = { u: FieldUnit; vd: number; trail: TrailPoint[]; diveChecked: boolean }
+
+/** Time a diver is airborne before his hands reach the carrier. */
+const DIVE_AIR = 0.4
+/** Distance from the diver's hips to the carrier when his outstretched hands reach the ankles (yards). */
+const DIVE_HIP = 1.5
+/** How much farther than a running stride the lunge can carry him (yards): about 2.5 yd/s faster than his top speed. */
+const DIVE_EXTRA = 1.0
 /** Chance a pursuer who ends up a step short actually leaves his feet. */
-const DIVE_ATTEMPT = 0.5
+const DIVE_ATTEMPT = 0.55
 
 /**
  * Run a ball carrier downfield against pursuing defenders. Contacts come from geometry (who can reach the carrier first),
@@ -248,10 +259,15 @@ function runCarrier(
   const pushDownfield = (from: Vec): Vec => clampToField(goalX, clamp(from.y + (laneY - from.y), 2, FIELD_WIDTH - 2))
   waypoints.push(pushDownfield(waypoints.at(-1)!))
 
-  const remaining = [...chasers]
+  const remaining: Chase[] = chasers.map((c) => {
+    // Pursuers lose a beat reacting and take imperfect angles.
+    const t = Math.max(startT, c.eligibleT) + 0.22
+    return { u: c.u, vd: runSpeed(c.u.ratings.speed) * (0.84 + 0.1 * n(c.u.ratings.vision)), trail: [{ t, p: posOf(ctx, c.u.uid, t) }], diveChecked: false }
+  })
   const jukes: CarrierResult['jukes'] = []
   const dives: CarrierResult['dives'] = []
   let tackler: FieldUnit | null = null
+  let tacklerTrail: TrailPoint[] = []
   let contactT = 0
   let end: Vec = waypoints.at(-1)!
   let path = polyline(waypoints, speed, startT)
@@ -266,52 +282,63 @@ function runCarrier(
 
   for (let iter = 0; iter < 10; iter++) {
     path = polyline(waypoints, speed, startT)
-    let best: { c: ChaseCandidate; t: number } | null = null
-    let near: { c: ChaseCandidate; t: number; gap: number } | null = null
+    let best: { c: Chase; t: number } | null = null
+    let near: { c: Chase; t: number; extra: number } | null = null
     for (const c of remaining) {
-      // Pursuers lose a beat reacting and take imperfect angles.
-      const vd = runSpeed(c.u.ratings.speed) * (0.84 + 0.1 * n(c.u.ratings.vision))
-      const t0 = Math.max(startT, c.eligibleT)
+      const from = c.trail.at(-1)!
       let reached = false
-      let gap = Infinity
-      let gapT = 0
-      for (let t = t0; t <= path.endT + 0.01; t += 0.05) {
+      let extra = Infinity
+      let extraT = 0
+      for (let t = Math.max(startT, from.t - 0.2); t <= path.endT + 0.01; t += 0.05) {
         const p = path.at(t)
-        const reach = vd * Math.max(0, t - c.eligibleT - 0.2) + 1.0
-        const d = dist(c.pos.x, c.pos.y, p.x, p.y)
+        const reach = c.vd * Math.max(0, t - from.t) + 1.0
+        const d = dist(from.p.x, from.p.y, p.x, p.y)
         if (d <= reach) {
           if (!best || t < best.t) best = { c, t }
           reached = true
           break
         }
-        // A dive needs a pursuer at full speed, not one still reacting.
-        if (t - c.eligibleT > 0.7 && d - reach < gap) {
-          gap = d - reach
-          gapT = t
+        // A dive needs a pursuer at full speed: run to a launch point, then cover the rest in the air. `ex` is what
+        // the lunge must cover beyond what running would; he leaves his feet the first moment it is within range.
+        if (extra > DIVE_EXTRA && t - from.t > 0.3 + DIVE_AIR) {
+          const ex = Math.max(0, d - DIVE_HIP) - c.vd * (t - from.t)
+          if (ex < extra) {
+            extra = ex
+            extraT = t
+          }
         }
       }
-      const spaced = dives.length < 2 && (dives.length === 0 || gapT > dives.at(-1)!.t + 0.5)
-      if (!reached && !c.diveChecked && spaced && gap < DIVE_REACH && (!near || gapT < near.t)) near = { c, t: gapT, gap }
+      const spaced = dives.length < 2 && (dives.length === 0 || extraT > dives.at(-1)!.t + 0.5)
+      if (!reached && !c.diveChecked && spaced && extra <= DIVE_EXTRA && (!near || extraT < near.t)) near = { c, t: extraT, extra }
     }
 
     // A pursuer who will end up a step short may leave his feet before anyone else gets there.
     if (near && (!best || near.t < best.t)) {
       near.c.diveChecked = true
       if (rng() < DIVE_ATTEMPT) {
-        const d = near.c.u
+        const c = near.c
+        const d = c.u
         const at = path.at(near.t)
+        const from = c.trail.at(-1)!
+        const span = Math.max(0.01, dist(from.p.x, from.p.y, at.x, at.y))
+        const ux = (at.x - from.p.x) / span
+        const uy = (at.y - from.p.y) / span
+        const hit = clampToField(at.x - ux * DIVE_HIP, at.y - uy * DIVE_HIP)
+        const toHit = Math.max(0, span - DIVE_HIP)
+        const lunge = Math.min(toHit, c.vd * DIVE_AIR + Math.max(0, near.extra))
+        const launch = { x: hit.x - ux * lunge, y: hit.y - uy * lunge }
         const skill = 0.45 * n(d.ratings.power) + 0.3 * n(d.ratings.speed) + 0.25 * n(d.ratings.vision)
-        const pMake = clamp(0.55 + 0.5 * (skill - elusive) - 0.2 * (near.gap / DIVE_REACH), 0.2, 0.65)
-        remaining.splice(remaining.indexOf(near.c), 1)
-        if (rng() < pMake) {
-          dives.push({ t: near.t, defender: d, at, made: true })
+        const pMake = clamp(0.55 + 0.5 * (skill - elusive) - 0.2 * (Math.max(0, near.extra) / DIVE_EXTRA), 0.2, 0.65)
+        remaining.splice(remaining.indexOf(c), 1)
+        const made = rng() < pMake
+        dives.push({ t: near.t, defender: d, at, made, trail: c.trail, launch, hit })
+        if (made) {
           tackler = d
           contactT = near.t
           // Tripped up from behind: the carrier stumbles forward a little before going down.
           fallFrom(at, near.t, 0.8 + n(carrier.ratings.power) * 0.8)
           break
         }
-        dives.push({ t: near.t, defender: d, at, made: false })
       }
       continue
     }
@@ -319,14 +346,15 @@ function runCarrier(
 
     const contactAt = path.at(best.t)
     const d = best.c.u
+    const chaseFrom = best.c.trail.at(-1)!.p
     const tackle = 0.5 * n(d.ratings.power) + 0.25 * n(d.ratings.speed) + 0.25 * n(d.ratings.vision)
-    const fromBehind = direction === 1 ? best.c.pos.x < contactAt.x - 1.5 : best.c.pos.x > contactAt.x + 1.5
+    const fromBehind = direction === 1 ? chaseFrom.x < contactAt.x - 1.5 : chaseFrom.x > contactAt.x + 1.5
     const pBreak = clamp(0.2 + 1.1 * (elusive - tackle) + (fromBehind ? 0.15 : 0), 0.06, 0.65)
     remaining.splice(remaining.indexOf(best.c), 1)
 
     if (rng() < pBreak) {
-      jukes.push({ t: best.t, defender: d, at: contactAt })
-      const cutDir = best.c.pos.y > contactAt.y ? -1 : 1
+      jukes.push({ t: best.t, defender: d, at: contactAt, trail: best.c.trail })
+      const cutDir = chaseFrom.y > contactAt.y ? -1 : 1
       laneY = clamp(contactAt.y + cutDir * (2 + rng() * 2.5), 2.5, FIELD_WIDTH - 2.5)
       const cut = clampToField(contactAt.x + direction * 1.5, laneY)
       // Re-anchor: keep the traveled path up to the contact, then cut.
@@ -336,21 +364,20 @@ function runCarrier(
       }
       waypoints = [...traveled, contactAt, cut]
       waypoints.push(pushDownfield(cut))
-      // Survivors keep closing while the carrier cuts.
+      // Survivors keep closing on the contact while the carrier cuts.
       for (const c of remaining) {
-        const vd = runSpeed(c.u.ratings.speed)
-        const travel = Math.max(0, best.t - Math.max(c.eligibleT, startT)) * vd * 0.8
-        const dd = dist(c.pos.x, c.pos.y, contactAt.x, contactAt.y)
-        if (dd > 0.01) {
-          const f = Math.min(1, travel / dd) * 0.85
-          c.pos = { x: c.pos.x + (contactAt.x - c.pos.x) * f, y: c.pos.y + (contactAt.y - c.pos.y) * f }
-        }
-        c.eligibleT = Math.max(c.eligibleT, best.t)
+        const from = c.trail.at(-1)!
+        if (best.t <= from.t) continue
+        const travel = (best.t - from.t) * c.vd * 0.8
+        const dd = dist(from.p.x, from.p.y, contactAt.x, contactAt.y)
+        const f = dd > 0.01 ? Math.min(1, travel / dd) * 0.85 : 0
+        c.trail = [...c.trail, { t: best.t, p: { x: from.p.x + (contactAt.x - from.p.x) * f, y: from.p.y + (contactAt.y - from.p.y) * f } }]
       }
       continue
     }
 
     tackler = d
+    tacklerTrail = best.c.trail
     contactT = best.t
     fallFrom(contactAt, best.t, 0.6 + n(carrier.ratings.power) * 1.4)
     break
@@ -367,7 +394,7 @@ function runCarrier(
     const hit = n(tackler.ratings.power) - n(carrier.ratings.power)
     fumble = rng() < clamp(0.012 + 0.04 * Math.max(0, hit), 0.005, 0.05)
   }
-  return { path: path.at, endT, end, touchdown, tackler, jukes, dives, contactT, fumble }
+  return { path: path.at, endT, end, touchdown, tackler, tacklerTrail, jukes, dives, contactT, fumble }
 }
 
 /** After the ball is live, every defender (except overrides) chases the carrier. */
@@ -381,40 +408,63 @@ function pursuitMotions(ctx: Ctx, defenders: FieldUnit[], fromT: number, endT: n
   }
 }
 
+/**
+ * A pursuer's drawn path: his earlier motion until the chase starts, then straight runs through each point at its time.
+ * The points come from `runCarrier`, so no leg is faster than he can run (or, for a dive, lunge).
+ */
+function chaseMotion(before: MotionFn, trail: TrailPoint[], legs: TrailPoint[]): MotionFn {
+  const arriveT = legs[0]!.t
+  const lead = trail.filter((p) => p.t < arriveT - 0.05)
+  const t0 = lead[0]?.t ?? Math.max(0, arriveT - 0.2)
+  const pts = [{ t: t0, p: before(t0) }, ...lead.slice(1), ...legs]
+  return (t) => {
+    if (t <= t0) return before(t)
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]!
+      const b = pts[i]!
+      if (t <= b.t) return lerpVec(a.p, b.p, b.t - a.t <= 1e-6 ? 1 : (t - a.t) / (b.t - a.t))
+    }
+    return pts.at(-1)!.p
+  }
+}
+
+/** Arrival point just short of the carrier, on the line the pursuer is coming from. */
+function approach(trail: TrailPoint[], meet: Vec, standoff: number): Vec {
+  const from = trail.at(-1)?.p ?? meet
+  const d = dist(from.x, from.y, meet.x, meet.y)
+  if (d < 0.01) return meet
+  const k = Math.min(standoff, d) / d
+  return { x: meet.x - (meet.x - from.x) * k, y: meet.y - (meet.y - from.y) * k }
+}
+
 /** Tackler meets the carrier exactly at contact, then goes down with him. Jukees whiff past. */
 function contactOverrides(ctx: Ctx, res: CarrierResult, direction: 1 | -1 = 1): Set<string> {
   const handled = new Set<string>()
   for (const j of res.jukes) {
     const d = j.defender
     const before = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
-    const t0 = Math.max(0, j.t - 0.55)
-    const from = before(t0)
-    const whiff = clampToField(j.at.x + direction * 1.2, j.at.y + (from.y > j.at.y ? -1.6 : 1.6))
+    const at = approach(j.trail, j.at, 0.8)
+    const whiff = clampToField(j.at.x + direction * 1.2, j.at.y + (at.y > j.at.y ? -1.6 : 1.6))
     ctx.motion.set(
       d.uid,
       sequence([
-        { from: 0, fn: before },
-        { from: t0, fn: easeBetween(from, j.at, t0, j.t) },
-        { from: j.t, fn: easeBetween(j.at, whiff, j.t, j.t + 0.4) },
+        { from: 0, fn: chaseMotion(before, j.trail, [{ t: j.t, p: at }]) },
+        { from: j.t, fn: easeBetween(at, whiff, j.t, j.t + 0.4) },
       ]),
     )
     handled.add(d.uid)
   }
-  // Divers lunge at the carrier's heels, then slide out on the turf (and stay down if they missed).
+  // Divers run to a launch point, fly the last stretch at the carrier's heels, then slide out (and stay down on a miss).
   for (const dv of res.dives) {
     const d = dv.defender
     const before = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
-    const launchT = Math.max(0, dv.t - 0.32)
-    const from = before(launchT)
-    const meet = res.path(dv.t)
-    const hit = { x: meet.x - direction * 0.9, y: meet.y + (from.y > meet.y ? 0.35 : -0.35) }
-    const slide = clampToField(hit.x + direction * (dv.made ? 0.9 : 1.4), hit.y)
+    const launchT = dv.t - DIVE_AIR
+    const slide = clampToField(dv.hit.x + direction * (dv.made ? 0.9 : 1.4), dv.hit.y)
     ctx.motion.set(
       d.uid,
       sequence([
-        { from: 0, fn: before },
-        { from: launchT, fn: easeBetween(from, hit, launchT, dv.t) },
-        { from: dv.t, fn: easeBetween(hit, slide, dv.t, dv.t + 0.35) },
+        { from: 0, fn: chaseMotion(before, dv.trail, [{ t: launchT, p: dv.launch }, { t: dv.t, p: dv.hit }]) },
+        { from: dv.t, fn: easeBetween(dv.hit, slide, dv.t, dv.t + 0.35) },
       ]),
     )
     handled.add(d.uid)
@@ -422,15 +472,12 @@ function contactOverrides(ctx: Ctx, res: CarrierResult, direction: 1 | -1 = 1): 
   if (res.tackler && !res.dives.some((dv) => dv.made)) {
     const d = res.tackler
     const before = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
-    const t0 = Math.max(0, res.contactT - 0.55)
-    const from = before(t0)
     const meet = res.path(res.contactT)
-    const offset = { x: meet.x - direction * 0.5, y: meet.y + (from.y > meet.y ? 0.5 : -0.5) }
+    const offset = approach(res.tacklerTrail, meet, 0.8)
     ctx.motion.set(
       d.uid,
       sequence([
-        { from: 0, fn: before },
-        { from: t0, fn: easeBetween(from, offset, t0, res.contactT) },
+        { from: 0, fn: chaseMotion(before, res.tacklerTrail, [{ t: res.contactT, p: offset }]) },
         { from: res.contactT, fn: easeBetween(offset, res.end, res.contactT, res.contactT + 0.4) },
       ]),
     )
@@ -1163,10 +1210,15 @@ function resolveRun(ctx: Ctx): Outcome {
     const contact: Vec = { x: los + 0.3, y: (ds.y + bs.y) / 2 }
     const bEng: Vec = { x: contact.x - 0.45, y: contact.y }
     const dEng: Vec = { x: contact.x + 0.45, y: contact.y }
+    // Smoothstep peaks at 1.5x the average speed, so pace legs at 0.75x top speed.
+    const pace = runSpeed(f.d.ratings.speed) * 0.75
+    const engT = Math.max(0.4, dist(ds.x, ds.y, dEng.x, dEng.y) / pace)
     if (f.defWon) {
       const shedTo: Vec = f.inGap ? { x: los - 1.2, y: contact.y + (gapY - contact.y) * 0.5 } : { x: los + 0.2, y: contact.y }
       ctx.motion.set(f.blocker.uid, sequence([{ from: 0, fn: easeBetween(bs, bEng, 0, 0.4) }, { from: 0.7, fn: easeBetween(bEng, { x: bEng.x - 0.6, y: bEng.y - 0.8 }, 0.7, 1.1) }]))
-      ctx.motion.set(f.d.uid, sequence([{ from: 0, fn: easeBetween(ds, dEng, 0, 0.4) }, { from: 0.55, fn: easeBetween(dEng, shedTo, 0.55, handoffT + 0.25) }]))
+      const shedT = Math.max(0.55, engT + 0.05)
+      const shedEnd = shedT + Math.max(handoffT + 0.25 - shedT, dist(dEng.x, dEng.y, shedTo.x, shedTo.y) / pace)
+      ctx.motion.set(f.d.uid, sequence([{ from: 0, fn: easeBetween(ds, dEng, 0, engT) }, { from: shedT, fn: easeBetween(dEng, shedTo, shedT, shedEnd) }]))
       if (f.inGap) act(ctx, 0.6, 'block_win', [f.d.uid, f.blocker.uid], dEng, 0.4)
     } else {
       // Sealed: driven back and walled off away from the lane.
@@ -1175,7 +1227,7 @@ function resolveRun(ctx: Ctx): Outcome {
       const sealB: Vec = { x: bEng.x + drive, y: bEng.y + away * 1.6 }
       const sealD: Vec = { x: dEng.x + drive, y: dEng.y + away * 1.6 }
       ctx.motion.set(f.blocker.uid, sequence([{ from: 0, fn: easeBetween(bs, bEng, 0, 0.4) }, { from: 0.4, fn: easeBetween(bEng, sealB, 0.4, 1.8) }]))
-      ctx.motion.set(f.d.uid, sequence([{ from: 0, fn: easeBetween(ds, dEng, 0, 0.4) }, { from: 0.4, fn: easeBetween(dEng, sealD, 0.4, 1.8) }]))
+      ctx.motion.set(f.d.uid, sequence([{ from: 0, fn: easeBetween(ds, dEng, 0, engT) }, { from: engT, fn: easeBetween(dEng, sealD, engT, Math.max(1.8, engT + 0.8)) }]))
     }
   }
   // Unused blockers climb to the second level.

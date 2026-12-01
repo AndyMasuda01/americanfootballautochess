@@ -104,14 +104,30 @@ export function initShop(pool: PoolState, level: number, seed: number): ShopStat
   return { offers: createShopOffers(pool, level, seed), rerollCount: 0, locked: false }
 }
 
-/** New shop for a round, unless the shop is locked (lock keeps the offers once, then releases). */
+/** Locked offers stay in their slots (while the pool still has a copy); every other slot takes the fresh roll. */
+function keepLockedOffers(prev: ShopState['offers'], fresh: ShopOffer[], pool: PoolState): ShopState['offers'] {
+  return Array.from({ length: RULES.shopSize }, (_, i) => {
+    const p = prev[i]
+    if (p?.locked && poolAvailable(pool, p.athleteDefinitionId) > 0) return p
+    return fresh[i] ?? null
+  })
+}
+
+/**
+ * New shop for a round. Locking the whole shop keeps every offer once, then releases; individually locked offers are
+ * kept until bought or unlocked.
+ */
 export function refreshShopForRound(shop: ShopState, pool: PoolState, level: number, seed: number): ShopState {
   if (shop.locked) return { ...shop, locked: false, rerollCount: 0 }
-  return initShop(pool, level, seed)
+  return { offers: keepLockedOffers(shop.offers, createShopOffers(pool, level, seed), pool), rerollCount: 0, locked: false }
 }
 
 export function toggleShopLock(shop: ShopState): ShopState {
   return { ...shop, locked: !shop.locked }
+}
+
+export function toggleOfferLock(shop: ShopState, offerId: string): ShopState {
+  return { ...shop, offers: shop.offers.map((o) => (o?.offerId === offerId ? { ...o, locked: !o.locked } : o)) }
 }
 
 export function rerollShop(
@@ -125,7 +141,7 @@ export function rerollShop(
   return {
     coach: free ? { ...coach, freeRerolls: coach.freeRerolls - 1 } : { ...coach, gold: coach.gold - RULES.rerollCost },
     shop: {
-      offers: createShopOffers(pool, coach.level, seed + (shop.rerollCount + 1) * 7919),
+      offers: keepLockedOffers(shop.offers, createShopOffers(pool, coach.level, seed + (shop.rerollCount + 1) * 7919), pool),
       rerollCount: shop.rerollCount + 1,
       locked: shop.locked,
     },

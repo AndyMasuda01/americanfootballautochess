@@ -23,8 +23,32 @@ export const GFL = {
     [81, 36],
   ] as [number, number][],
   ball: { cx: 50, cy: 31, rx: 10.5, ry: 6.2 },
-  text: { x: 50, y: 80, size: 30 },
 } as const
+
+/**
+ * "GFL" as chamfered block letters (no font dependency, so every renderer centers it the same): 61 wide, centered on
+ * x = 50, from y = 51 to 77, just under the crown band where the shield is widest.
+ */
+function letters(): string {
+  const y = 51
+  const h = 26
+  const t = 7
+  const c = 4
+  const g = 19.5
+  const f = g + 25
+  const l = f + 20
+  const poly = (pts: [number, number][]) => `M${pts.map(([x, yy]) => `${x} ${yy}`).join('L')}Z`
+  return [
+    poly([
+      [g + c, y], [g + 22, y], [g + 22, y + 6], [g + t, y + 6], [g + t, y + h - 6], [g + 22 - t, y + h - 6], [g + 22 - t, y + 18],
+      [g + 11, y + 18], [g + 11, y + 12], [g + 22, y + 12], [g + 22, y + h - c], [g + 22 - c, y + h], [g + c, y + h], [g, y + h - c], [g, y + c],
+    ]),
+    poly([[f + c, y], [f + 17, y], [f + 17, y + 6], [f + t, y + 6], [f + t, y + 10.5], [f + 14, y + 10.5], [f + 14, y + 16.5], [f + t, y + 16.5], [f + t, y + h], [f, y + h], [f, y + c]]),
+    poly([[l, y], [l + t, y], [l + t, y + h - 6], [l + 16, y + h - 6], [l + 16, y + h], [l, y + h]]),
+  ].join('')
+}
+
+export const LETTERS_PATH = letters()
 
 function starPath(cx: number, cy: number, r: number): string {
   let d = ''
@@ -72,14 +96,12 @@ export function drawGflShield(ctx: CanvasRenderingContext2D, height: number): vo
     ctx.lineTo(b.cx + i * 1.8, b.cy + 1.6)
   }
   ctx.stroke()
-  ctx.font = `900 ${GFL.text.size}px "Arial Black", Impact, sans-serif`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
+  const text = new Path2D(LETTERS_PATH)
   ctx.lineJoin = 'round'
   ctx.lineWidth = 3
   ctx.strokeStyle = GFL.red
-  ctx.strokeText('GFL', GFL.text.x, GFL.text.y)
+  ctx.stroke(text)
   ctx.fillStyle = GFL.navy
-  ctx.fillText('GFL', GFL.text.x, GFL.text.y)
+  ctx.fill(text)
   ctx.restore()
 }

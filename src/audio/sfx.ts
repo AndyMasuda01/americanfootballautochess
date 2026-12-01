@@ -1,5 +1,5 @@
 import { getSettings } from '../app/settings.ts'
-import { renderCrowd, type CrowdKind } from './crowd.ts'
+import { loadCrowdBed, loadCrowdReactions, type CrowdBed, type CrowdReaction } from './crowd.ts'
 
 export type SoundId =
   | 'whistle'
@@ -26,24 +26,35 @@ export type SoundId =
 
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
-let crowdGain: GainNode | null = null
-let crowdTone: BiquadFilterNode | null = null
-let crowdSrc: AudioBufferSourceNode | null = null
 let noiseBuffer: AudioBuffer | null = null
-const crowd: Partial<Record<CrowdKind, AudioBuffer>> = {}
+
+type BedVoice = { buf: AudioBuffer; gain: GainNode; started: boolean }
+const beds: Partial<Record<CrowdBed, BedVoice>> = {}
+const reactions: Partial<Record<CrowdReaction, AudioBuffer[]>> = {}
+const lastVariant: Partial<Record<CrowdReaction, number>> = {}
+let crowdBus: GainNode | null = null
+let crowdLevel = -1
 
 function prepareCrowd(c: AudioContext): void {
-  if (typeof OfflineAudioContext === 'undefined') return
-  void (async () => {
-    for (const kind of ['cheer', 'bed', 'groan', 'boo'] as const) {
-      try {
-        crowd[kind] = await renderCrowd(kind, c.sampleRate)
-        if (kind === 'bed') startCrowdSource(c)
-      } catch {
-        return
-      }
-    }
-  })()
+  crowdBus = c.createGain()
+  crowdBus.gain.value = 0
+  crowdBus.connect(master!)
+  for (const bed of ['calm', 'roar'] as const) {
+    loadCrowdBed(c, bed)
+      .then((buf) => {
+        const gain = c.createGain()
+        gain.gain.value = 0
+        gain.connect(crowdBus!)
+        beds[bed] = { buf, gain, started: false }
+        if (crowdLevel >= 0) applyCrowdLevel(c, crowdLevel, true)
+      })
+      .catch(() => {})
+  }
+  for (const kind of ['cheer', 'groan', 'boo'] as const) {
+    loadCrowdReactions(c, kind)
+      .then((bufs) => (reactions[kind] = bufs))
+      .catch(() => {})
+  }
 }
 
 function audio(): AudioContext | null {
@@ -112,37 +123,26 @@ function burst(c: AudioContext, dur: number, peak: number, filterFreq: number, t
   src.stop(t0 + dur + 0.05)
 }
 
-function swell(c: AudioContext, dur: number, peak: number, freq: number): void {
-  const t0 = c.currentTime
-  const src = c.createBufferSource()
-  src.buffer = noise(c)
-  src.loop = true
-  const f = c.createBiquadFilter()
-  f.type = 'bandpass'
-  f.frequency.value = freq
-  f.Q.value = 0.6
-  const g = c.createGain()
-  g.gain.setValueAtTime(0.0001, t0)
-  g.gain.exponentialRampToValueAtTime(peak, t0 + dur * 0.25)
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
-  src.connect(f).connect(g).connect(master!)
-  src.start(t0)
-  src.stop(t0 + dur + 0.1)
-}
-
-/** Plays a pre-rendered crowd reaction; false while it is still rendering so callers can fall back. */
-function crowdReaction(c: AudioContext, kind: CrowdKind, peak: number, at = 0, rate = 1): boolean {
-  const buf = crowd[kind]
-  if (!buf) return false
+/**
+ * Plays a recorded crowd reaction, never the same variant twice in a row (`variant` forces one). Silent until the
+ * clips have loaded.
+ */
+function crowdReaction(c: AudioContext, kind: CrowdReaction, peak: number, at = 0, variant?: number): void {
+  const bufs = reactions[kind]
+  if (!bufs?.length) return
+  let i = variant ?? Math.floor(Math.random() * bufs.length)
+  if (variant === undefined && bufs.length > 1 && i === lastVariant[kind]) i = (i + 1) % bufs.length
+  lastVariant[kind] = i
   const t0 = c.currentTime + at
   const src = c.createBufferSource()
-  src.buffer = buf
-  src.playbackRate.value = rate * (0.96 + Math.random() * 0.08)
+  src.buffer = bufs[i]!
+  src.playbackRate.value = 0.97 + Math.random() * 0.06
   const g = c.createGain()
   g.gain.value = peak
-  src.connect(g).connect(master!)
+  const pan = c.createStereoPanner()
+  pan.pan.value = Math.random() * 0.4 - 0.2
+  src.connect(g).connect(pan).connect(master!)
   src.start(t0)
-  return true
 }
 
 export function playSound(id: SoundId, intensity = 1): void {
@@ -185,19 +185,17 @@ export function playSound(id: SoundId, intensity = 1): void {
       burst(c, 0.07, 0.3, 2500, 'bandpass', 0, 3)
       break
     case 'cheer':
-      if (crowdReaction(c, 'cheer', 0.55 * Math.min(intensity, 1))) {
-        // Big moments get a second wave of fans joining in a beat later.
-        if (intensity > 1) crowdReaction(c, 'cheer', 0.4 * (intensity - 0.5), 0.35, 1.07)
-        break
-      }
-      swell(c, 2.6 * intensity, 0.35 * intensity, 1100)
-      swell(c, 2.2 * intensity, 0.2 * intensity, 2400)
+      if (intensity > 1) {
+        // Scores and takeaways: the whole stadium erupts, with nearby fans yelling over it a beat later.
+        crowdReaction(c, 'cheer', 0.75, 0, 0)
+        crowdReaction(c, 'cheer', 0.4 * intensity, 0.25, 1 + Math.floor(Math.random() * 2))
+      } else crowdReaction(c, 'cheer', 0.6 * intensity)
       break
     case 'groan':
-      if (!crowdReaction(c, 'groan', 0.4)) swell(c, 1.4, 0.18, 500)
+      crowdReaction(c, 'groan', 0.55)
       break
     case 'boo':
-      if (!crowdReaction(c, 'boo', 0.4)) swell(c, 1.6, 0.16, 320)
+      crowdReaction(c, 'boo', 0.5)
       break
     case 'horn':
       tone(c, 233, 1.1, 'sawtooth', 0.18)
@@ -258,44 +256,40 @@ export function playSound(id: SoundId, intensity = 1): void {
   }
 }
 
-/** Looping crowd bed; `level` 0..1 swells with the action. */
+/** Stadium ambience; `level` 0..1 crossfades the murmuring crowd into a full roar. */
 export function setCrowdLevel(level: number): void {
   const c = audio()
-  if (!c || !master) return
-  if (!crowdGain) {
-    crowdTone = c.createBiquadFilter()
-    crowdGain = c.createGain()
-    crowdGain.gain.value = 0
-    crowdTone.connect(crowdGain).connect(master)
-    startCrowdSource(c)
-  }
-  const voiced = !!crowd.bed
-  crowdGain.gain.setTargetAtTime(voiced ? 0.05 + level * 0.3 : 0.025 + level * 0.12, c.currentTime, 0.3)
-  // An excited crowd is brighter, not just louder.
-  if (voiced) crowdTone!.frequency.setTargetAtTime(1400 + level * 5000, c.currentTime, 0.3)
+  if (!c || !crowdBus) return
+  const wasOff = crowdLevel < 0
+  if (!wasOff && Math.abs(level - crowdLevel) < 0.01) return
+  if (wasOff) crowdBus.gain.setTargetAtTime(1, c.currentTime, 0.4)
+  applyCrowdLevel(c, level, wasOff)
 }
 
-/** (Re)starts the crowd bed, swapping the noise placeholder for the voiced loop once it has rendered. */
-function startCrowdSource(c: AudioContext): void {
-  if (!crowdTone) return
-  const bed = crowd.bed
-  crowdSrc?.stop()
-  crowdSrc = c.createBufferSource()
-  crowdSrc.buffer = bed ?? noise(c)
-  crowdSrc.loop = true
-  if (bed) {
-    crowdTone.type = 'lowpass'
-    crowdTone.Q.value = 0.5
-  } else {
-    crowdTone.type = 'bandpass'
-    crowdTone.frequency.value = 800
-    crowdTone.Q.value = 0.4
+function applyCrowdLevel(c: AudioContext, level: number, force: boolean): void {
+  const rising = level > crowdLevel
+  crowdLevel = level
+  // A crowd erupts in an instant and settles slowly.
+  const tau = force ? 0.4 : rising ? 0.12 : 0.7
+  const roar = 0.7 * Math.pow(Math.max(0, (level - 0.12) / 0.88), 1.5)
+  const calm = 0.32 * (1 - 0.45 * level)
+  for (const [bed, gain] of [['calm', calm], ['roar', roar]] as const) {
+    const v = beds[bed]
+    if (!v) continue
+    if (!v.started) {
+      const src = c.createBufferSource()
+      src.buffer = v.buf
+      src.loop = true
+      src.connect(v.gain)
+      src.start(c.currentTime, Math.random() * v.buf.duration)
+      v.started = true
+    }
+    v.gain.gain.setTargetAtTime(gain, c.currentTime, tau)
   }
-  crowdSrc.connect(crowdTone)
-  crowdSrc.start(c.currentTime, bed ? Math.random() * bed.duration : 0)
 }
 
 export function stopCrowd(): void {
-  if (crowdGain && ctx) crowdGain.gain.setTargetAtTime(0, ctx.currentTime, 0.2)
+  if (crowdBus && ctx) crowdBus.gain.setTargetAtTime(0, ctx.currentTime, 0.3)
+  crowdLevel = -1
 }
 

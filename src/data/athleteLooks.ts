@@ -13,6 +13,10 @@ export type AthleteLook = {
   sleeves: boolean
   /** 0..1 head size multiplier on top of the chibi base. */
   headScale: number
+  /** 0 clean-shaven, 1 stubble, 2 beard. */
+  facial: 0 | 1 | 2
+  /** 0 focused, 1 fierce, 2 grin. */
+  expression: 0 | 1 | 2
 }
 
 const SKIN = ['#f6d7c3', '#eac09b', '#d9a47a', '#b77b52', '#8e5a3a', '#6a4129']
@@ -62,6 +66,8 @@ function lookFor(id: string, position: Position): AthleteLook {
     eyeBlack: ((h >>> 14) & 1) === 1,
     sleeves: position === 'OL' || position === 'DL' || ((h >>> 15) & 3) === 0,
     headScale: 1 + (((h >>> 18) % 7) - 3) * 0.015,
+    facial: ([0, 0, 1, 2] as const)[(h >>> 21) & 3]!,
+    expression: ([0, 1, 2, 1] as const)[(h >>> 23) & 3]!,
   }
 }
 

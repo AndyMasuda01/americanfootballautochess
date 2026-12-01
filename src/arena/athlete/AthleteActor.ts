@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { AthleteLook, TeamColors } from '../../data/athleteLooks.ts'
 import type { AnimOutput } from './animState.ts'
 import { getClips, LOOPING, type ClipName } from './clips.ts'
-import { blobShadowTexture, loadFaceDecal, nameplateTexture } from './materials.ts'
+import { blobShadowTexture, nameplateTexture } from './materials.ts'
 import { buildChibi, type ChibiRig } from './rig.ts'
 
 const FADE = 0.14
@@ -13,7 +13,6 @@ export type ActorOptions = {
   look: AthleteLook
   team: TeamColors
   walkOn: boolean
-  faceUrl?: string | null
   name?: string
   stars?: number
   tierColor?: string
@@ -30,7 +29,6 @@ export class AthleteActor {
   private plate: THREE.Sprite | null = null
   private ring: THREE.Mesh
   private shadow: THREE.Mesh
-  private disposed = false
   heading = 0
 
   constructor(opts: ActorOptions) {
@@ -71,14 +69,6 @@ export class AthleteActor {
     this.object.add(hit)
 
     if (opts.name) this.setNameplate(opts.name, opts.stars ?? 1, opts.tierColor ?? '#9aa3ad')
-    if (opts.faceUrl) {
-      void loadFaceDecal(opts.faceUrl).then((tex) => {
-        if (!tex || this.disposed) return
-        const mat = this.rig.face.material as THREE.MeshBasicMaterial
-        mat.map = tex
-        mat.needsUpdate = true
-      })
-    }
   }
 
   setNameplate(name: string, stars: number, tierColor: string): void {
@@ -150,7 +140,6 @@ export class AthleteActor {
   }
 
   dispose(): void {
-    this.disposed = true
     this.mixer.stopAllAction()
     this.rig.dispose()
     ;(this.shadow.material as THREE.Material).dispose()

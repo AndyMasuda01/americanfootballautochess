@@ -15,7 +15,7 @@ import {
   type MatchupOutcome,
 } from '../sim/match.ts'
 import type { MergeEvent } from '../sim/merge.ts'
-import { buyOffer, initShop, refreshShopForRound, rerollShop, roundIncome, sellInstance, toggleShopLock, type IncomeBreakdown } from '../sim/shop.ts'
+import { buyOffer, initShop, refreshShopForRound, rerollShop, roundIncome, sellInstance, toggleOfferLock as toggleOfferLockOp, toggleShopLock, type IncomeBreakdown } from '../sim/shop.ts'
 import type { CoachState, Hex, MatchState, MatchupResult, Pairing, SchemeTag, SeriesResult, ShopState, Side } from '../sim/types.ts'
 
 export type TestFlags = {
@@ -276,6 +276,14 @@ export function buyXp(state: MatchControllerState): MatchControllerState {
 export function toggleLock(state: MatchControllerState): MatchControllerState {
   const shop = toggleShopLock(state.shop)
   return { ...state, shop, message: shop.locked ? 'Shop locked for next round.' : 'Shop unlocked.' }
+}
+
+export function toggleOfferLock(state: MatchControllerState, offerId: string): MatchControllerState {
+  const shop = toggleOfferLockOp(state.shop, offerId)
+  const offer = shop.offers.find((o) => o?.offerId === offerId)
+  if (!offer) return state
+  const name = ATHLETE_BY_ID[offer.athleteDefinitionId]?.displayName ?? 'Athlete'
+  return { ...state, shop, message: offer.locked ? `${name} locked: they stay in your shop until you buy them.` : `${name} unlocked.` }
 }
 
 export function sellAthlete(state: MatchControllerState, instanceId: string): MatchControllerState {

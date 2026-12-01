@@ -1,6 +1,7 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { AthleteLook, BodyBuild, TeamColors } from '../../data/athleteLooks.ts'
-import { numberTexture, outlineMaterial, proceduralFace, toon } from './materials.ts'
+import { faceTexture, helmetLogoTexture, numberTexture, outlineMaterial, toon, toonGradient } from './materials.ts'
 
 /** Named pivots the code-authored clips animate. */
 export const BONES = ['hips', 'spine', 'head', 'armL', 'armR', 'forearmL', 'forearmR', 'legL', 'legR', 'shinL', 'shinR'] as const
@@ -20,7 +21,7 @@ const DIMS: Record<BodyBuild, BuildDims> = {
 export type ChibiRig = {
   root: THREE.Group
   bones: Record<BoneName, THREE.Object3D>
-  /** Face plane: swap its map for an AI decal when one loads. */
+  /** Head ball inside the helmet, carrying the painted face. */
   face: THREE.Mesh
   outlines: THREE.Mesh[]
   /** Palm anchors at the end of each forearm (for carrying the ball). */
@@ -57,6 +58,93 @@ function part(geometry: THREE.BufferGeometry, mat: THREE.Material, outlines: THR
   m.castShadow = false
   if (outline) addOutline(m, outlines)
   return m
+}
+
+/** Half-width of the helmet's face opening (azimuth from the front). */
+const OPEN_AZ = Math.PI * 0.25
+/** Polar angle (from the top) of the brow edge, and of the shell's bottom rim. */
+const BROW = Math.PI * 0.4
+const RIM = Math.PI * 0.88
+/** The center stripe starts at the brow: angle from +X in the helmet's vertical XY plane. */
+const HELMET_BROW_A = Math.PI / 2 - BROW
+
+/**
+ * Shell with a face opening: everything but the front wedge down to the rim, plus the wedge above the brow.
+ * Segment steps match (0.04π tall, π/30 wide) so the two pieces share seam vertices.
+ */
+function helmetShell(r: number): THREE.BufferGeometry {
+  const back = new THREE.SphereGeometry(r, 45, 22, Math.PI + OPEN_AZ, Math.PI * 2 - OPEN_AZ * 2, 0, RIM)
+  const brow = new THREE.SphereGeometry(r, 15, 10, Math.PI - OPEN_AZ, OPEN_AZ * 2, 0, BROW)
+  // Jaw guards close the lower corners of the opening.
+  const jaw = Math.PI / 15
+  const jawL = new THREE.SphereGeometry(r, 2, 4, Math.PI - OPEN_AZ, jaw, Math.PI * 0.72, RIM - Math.PI * 0.72)
+  const jawR = new THREE.SphereGeometry(r, 2, 4, Math.PI + OPEN_AZ - jaw, jaw, Math.PI * 0.72, RIM - Math.PI * 0.72)
+  const parts = [back, brow, jawL, jawR]
+  const g = mergeGeometries(parts)!
+  for (const p of parts) p.dispose()
+  return g
+}
+
+/** Facemask: two bars that wrap around the face and sink into the jaw guards, joined by a center bar. */
+function cageGeometry(r: number): THREE.BufferGeometry {
+  const at = (theta: number, az: number, rr: number) => new THREE.Vector3(rr * Math.sin(theta) * Math.cos(az), rr * Math.cos(theta), rr * Math.sin(theta) * Math.sin(az))
+  const tube = (pts: THREE.Vector3[]) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 4, r * 0.048, 6, false)
+  const span = OPEN_AZ * 1.25
+  const bar = (theta: number) => {
+    const pts: THREE.Vector3[] = []
+    for (let i = 0; i <= 8; i++) {
+      const az = -span + (i / 8) * span * 2
+      pts.push(at(theta, az, r * (1 + 0.16 * Math.cos((az / span) * (Math.PI / 2)))))
+    }
+    return tube(pts)
+  }
+  const center: THREE.Vector3[] = []
+  for (let i = 0; i <= 6; i++) center.push(at(Math.PI * (0.63 + (i / 6) * 0.23), 0, r * 1.16))
+  const parts = [bar(Math.PI * 0.7), bar(Math.PI * 0.81), tube(center)]
+  const g = mergeGeometries(parts)!
+  for (const p of parts) p.dispose()
+  return g
+}
+
+/** Two decal planes, one on each side of the helmet. */
+function logoPlanes(r: number): THREE.BufferGeometry {
+  const planes = [1, -1].map((s) => {
+    const p = new THREE.PlaneGeometry(r * 0.62, r * 0.62)
+    if (s < 0) p.rotateY(Math.PI)
+    p.translate(-r * 0.08, r * 0.04, s * r * 1.035)
+    return p
+  })
+  const g = mergeGeometries(planes)!
+  for (const p of planes) p.dispose()
+  return g
+}
+
+const logoMats = new Map<string, THREE.MeshToonMaterial>()
+function logoMaterial(fill: string, edge: string): THREE.MeshToonMaterial {
+  const key = `${fill}|${edge}`
+  let m = logoMats.get(key)
+  if (!m) {
+    m = new THREE.MeshToonMaterial({ map: helmetLogoTexture(fill, edge), gradientMap: toonGradient(), transparent: true, alphaTest: 0.5 })
+    logoMats.set(key, m)
+  }
+  return m
+}
+
+let visorMat: THREE.MeshBasicMaterial | null = null
+function visorMaterial(): THREE.MeshBasicMaterial {
+  visorMat ??= new THREE.MeshBasicMaterial({ color: '#2a2150', transparent: true, opacity: 0.72 })
+  return visorMat
+}
+
+function luminance(hex: string): number {
+  const c = new THREE.Color(hex)
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
+/** Whichever of `a` / `b` stands out more against `base`. */
+function contrast(base: string, a: string, b: string): string {
+  const l = luminance(base)
+  return Math.abs(luminance(a) - l) >= Math.abs(luminance(b) - l) ? a : b
 }
 
 /**
@@ -126,53 +214,45 @@ export function buildChibi(look: AthleteLook, team: TeamColors, walkOn: boolean)
   front.scale.setScalar(0.7)
   spine.add(front)
 
-  // Head + helmet.
+  // Head + helmet, built around the shell center (front = +X): a face on a head ball, the shell with its face
+  // opening, a dark lining, the cage, the center stripe and a team star on each side.
   const head = new THREE.Group()
   head.name = 'head'
   head.position.y = d.torso + 0.32
   spine.add(head)
   const hr = d.head * look.headScale
-  const shell = part(geo(`helmet${hr.toFixed(3)}`, () => new THREE.SphereGeometry(hr, 22, 16)), helmet, outlines, true)
-  shell.position.y = hr * 0.75
-  shell.scale.set(1.02, 0.95, 0.98)
-  head.add(shell)
-  const helmetStripe = new THREE.Mesh(geo(`hstripe${hr.toFixed(3)}`, () => new THREE.TorusGeometry(hr * 0.99, hr * 0.07, 6, 28, Math.PI)), toon(team.primary === team.helmet ? team.secondary : team.primary))
-  helmetStripe.rotation.set(0, Math.PI / 2, Math.PI / 2)
-  helmetStripe.rotation.order = 'YXZ'
-  helmetStripe.position.y = hr * 0.75
-  head.add(helmetStripe)
+  const k = hr.toFixed(3)
+  const helm = new THREE.Group()
+  helm.position.y = hr * 0.75
+  helm.scale.set(1.02, 0.95, 0.98)
+  head.add(helm)
 
-  const faceTex = proceduralFace(look, walkOn)
-  const faceMat = new THREE.MeshBasicMaterial({ map: faceTex, transparent: true })
-  const face = new THREE.Mesh(geo(`face${hr.toFixed(3)}`, () => new THREE.CircleGeometry(hr * 0.62, 24)), faceMat)
-  face.position.set(hr * 0.86, hr * 0.62, 0)
-  face.rotation.y = Math.PI / 2
-  head.add(face)
-  const faceBack = new THREE.Mesh(face.geometry, skin)
-  faceBack.position.set(hr * 0.84, hr * 0.62, 0)
-  faceBack.rotation.y = Math.PI / 2
-  head.add(faceBack)
+  const faceMat = new THREE.MeshBasicMaterial({ map: faceTexture(look, walkOn), color: '#eeeeee' })
+  const face = new THREE.Mesh(geo(`headball${k}`, () => new THREE.SphereGeometry(hr * 0.88, 40, 24)), faceMat)
+  helm.add(face)
 
-  // Facemask: three bars across the face.
-  const barGeo = geo(`bar${hr.toFixed(3)}`, () => new THREE.TorusGeometry(hr * 0.62, hr * 0.035, 5, 18, Math.PI * 0.95))
-  for (let i = 0; i < 2; i++) {
-    const bar = new THREE.Mesh(barGeo, mask)
-    bar.rotation.set(Math.PI / 2, 0, Math.PI / 2 + Math.PI * 0.025)
-    bar.position.set(hr * 0.98, hr * (0.42 - i * 0.2), 0)
-    bar.scale.set(1, 1, 0.4)
-    head.add(bar)
-  }
-  const vbar = new THREE.Mesh(geo(`vbar${hr.toFixed(3)}`, () => new THREE.CylinderGeometry(hr * 0.035, hr * 0.035, hr * 0.5, 6)), mask)
-  vbar.position.set(hr * 1.04, hr * 0.32, 0)
-  head.add(vbar)
+  const shellGeo = geo(`shell${k}`, () => helmetShell(hr))
+  helm.add(part(shellGeo, helmet, outlines))
+  const lining = new THREE.Mesh(shellGeo, outlineMaterial())
+  lining.scale.setScalar(0.985)
+  helm.add(lining)
+  helm.add(new THREE.Mesh(geo(`cage${k}`, () => cageGeometry(hr)), mask))
+
+  const stripeColor = contrast(team.helmet, team.primary, team.secondary)
+  const crown = new THREE.Mesh(geo(`hstripe${k}`, () => new THREE.TorusGeometry(hr, hr * 0.06, 6, 40, Math.PI * 1.2)), toon(stripeColor))
+  crown.rotation.z = HELMET_BROW_A
+  crown.scale.z = 2.2
+  helm.add(crown)
+
+  const dark = luminance(team.helmet) < 0.45
+  helm.add(new THREE.Mesh(geo(`logos${k}`, () => logoPlanes(hr)), logoMaterial(dark ? team.accent : team.primary, dark ? '#ffffff' : '#15121f')))
+
   if (look.visor && !walkOn) {
     const visor = new THREE.Mesh(
-      geo(`visor${hr.toFixed(3)}`, () => new THREE.SphereGeometry(hr * 1.005, 18, 8, -Math.PI * 0.32, Math.PI * 0.64, Math.PI * 0.32, Math.PI * 0.2)),
-      new THREE.MeshBasicMaterial({ color: '#3b2b6e', transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+      geo(`visor${k}`, () => new THREE.SphereGeometry(hr * 0.97, 15, 4, Math.PI - OPEN_AZ, OPEN_AZ * 2, BROW, Math.PI * 0.16)),
+      visorMaterial(),
     )
-    visor.position.y = hr * 0.75
-    visor.rotation.y = Math.PI / 2
-    head.add(visor)
+    helm.add(visor)
   }
 
   // Arms.

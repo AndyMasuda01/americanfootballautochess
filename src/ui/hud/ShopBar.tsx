@@ -89,41 +89,51 @@ export function ShopBar({ coach, shop, dispatch, disabled }: { coach: CoachState
           const copies = copiesTowardNextStar(coach, def.id)
           const tags = def.schemeTags.map((t) => SCHEMES.find((s) => s.tag === t)?.name ?? t).join(' • ')
           return (
-            <button
-              key={offer.offerId}
-              className={`card${upgrade ? ' is-upgrade' : ''}`}
-              style={{ ['--tier' as string]: TIER_COLORS[def.cost] }}
-              data-testid={`shop-offer-${i}`}
-              data-tier={def.cost}
-              disabled={disabled || coach.gold < offer.cost}
-              onClick={() => dispatch({ type: 'buy', offerId: offer.offerId })}
-              onPointerEnter={(e) => setUi({ hover: { kind: 'definition', definitionId: def.id, x: e.clientX, y: e.clientY - 200 } })}
-              onPointerLeave={() => {
-                const h = getUi().hover
-                if (h?.kind === 'definition' && h.definitionId === def.id) setUi({ hover: null })
-              }}
-            >
-              <div className="card__art">
-                <Portrait def={def} />
-                <span className="card__pos">
-                  {def.primaryPosition}
-                  {def.twoWayPositions.length ? `/${def.twoWayPositions[0]}` : ''}
-                </span>
-                {upgrade > 0 && <span className="card__upgrade">→ {'★'.repeat(upgrade)}</span>}
-              </div>
-              <div className="card__body">
-                <span className="card__name">{def.displayName}</span>
-                <span className="card__tags">{tags}</span>
-                <div className="card__foot">
-                  <span className="copies" title={`${copies.have}/3 copies toward the next star`}>
-                    {[0, 1, 2].map((k) => (
-                      <i key={k} className={k < copies.have ? 'is-have' : ''} />
-                    ))}
+            <div key={offer.offerId} className={`card-slot${offer.locked ? ' is-locked' : ''}`}>
+              <button
+                className={`card${upgrade ? ' is-upgrade' : ''}${offer.locked ? ' is-locked' : ''}`}
+                style={{ ['--tier' as string]: TIER_COLORS[def.cost] }}
+                data-testid={`shop-offer-${i}`}
+                data-tier={def.cost}
+                disabled={disabled || coach.gold < offer.cost}
+                onClick={() => dispatch({ type: 'buy', offerId: offer.offerId })}
+                onPointerEnter={(e) => setUi({ hover: { kind: 'definition', definitionId: def.id, x: e.clientX, y: e.clientY - 200 } })}
+                onPointerLeave={() => {
+                  const h = getUi().hover
+                  if (h?.kind === 'definition' && h.definitionId === def.id) setUi({ hover: null })
+                }}
+              >
+                <div className="card__art">
+                  <Portrait def={def} />
+                  <span className="card__pos">
+                    {def.primaryPosition}
+                    {def.twoWayPositions.length ? `/${def.twoWayPositions[0]}` : ''}
                   </span>
-                  <span className="card__cost">{offer.cost}g</span>
+                  {upgrade > 0 && <span className="card__upgrade">→ {'★'.repeat(upgrade)}</span>}
                 </div>
-              </div>
-            </button>
+                <div className="card__body">
+                  <span className="card__name">{def.displayName}</span>
+                  <span className="card__tags">{tags}</span>
+                  <div className="card__foot">
+                    <span className="copies" title={`${copies.have}/3 copies toward the next star`}>
+                      {[0, 1, 2].map((k) => (
+                        <i key={k} className={k < copies.have ? 'is-have' : ''} />
+                      ))}
+                    </span>
+                    <span className="card__cost">{offer.cost}g</span>
+                  </div>
+                </div>
+              </button>
+              <button
+                className="card__lock"
+                data-testid={`lock-offer-${i}`}
+                aria-pressed={!!offer.locked}
+                title={offer.locked ? `Unlock ${def.displayName}` : `Lock ${def.displayName}: keep them in your shop through rerolls and next round`}
+                onClick={() => dispatch({ type: 'lockOffer', offerId: offer.offerId })}
+              >
+                {offer.locked ? '🔒' : '🔓'}
+              </button>
+            </div>
           )
         })}
       </div>

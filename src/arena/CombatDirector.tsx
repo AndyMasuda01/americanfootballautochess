@@ -219,6 +219,7 @@ export function CombatDirector(props: DirectorProps) {
     if (inReplay) return
     if (b.sound) playSound(b.sound, 1)
     if (b.kind === 'td' || b.kind === 'int') playSound('cheer', 1.2)
+    else if (b.stinger && b.sound !== 'cheer' && b.sound !== 'groan') playSound('cheer', 0.75)
     if (b.shake > 0) props.bus.emit({ type: 'shake', amount: b.shake })
     if (b.hitStopMs > 0) clock.current.freeze = b.hitStopMs / 1000
     if (b.stinger) props.bus.emit({ type: 'stinger', text: b.stinger, color: stingerColor(b.kind), x: wx, z: wz })

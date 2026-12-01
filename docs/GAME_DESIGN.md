@@ -14,7 +14,7 @@ All numbers live in `src/data/rules.fixture.ts`; `tests/unit/gameDesignContract.
 
 1. **Income**: start with 6 gold. Base income grows by quarter: **5** in Q1 (rounds 1–4), **6** in Q2 (5–8), **7** from Halftime (9–12), and **8** in Q4 and OT (13+). Add interest of 1 per 10 banked (cap 5) and a win/loss streak bonus (2+ → 1, 4+ → 2, 5+ → 3). Every level adds a slot on *both* boards, so the climbing base income and the gentler XP curve below pay for staffing two teams while still letting you bank interest. `npm run balance:economy` prints AI gold, level and board value by round; AI coaches reach about level 7 by round 15, up from 5.9.
 2. **XP**: +2 passive XP from round 2; **Buy XP** costs 4 gold for 4 XP.
-3. **Shop**: 5 offers rolled by your level's odds from the shared pool. Buy, sell (full refund by star value), reroll (2 gold), or **lock** the shop for next round.
+3. **Shop**: 5 offers rolled by your level's odds from the shared pool. Buy, sell (full refund by star value), reroll (2 gold), or **lock** the shop for next round. You can also lock a single card with its padlock. That athlete stays in his slot through rerolls and new rounds until you buy him or unlock him, unless the shared pool runs out of him.
 4. **Place**: drag athletes from the 9-slot bench onto the **offense** and **defense** 7×4 hex boards. One athlete may play both sides (two-way).
 5. **Call**: choose one offensive and one defensive play call. Each drawer entry shows an adaptive diagram of the call drawn over your actual board.
 6. **Ready**: press Ready (Space), or the 45 s soft timer auto-readies. Pausing freezes the timer. The last 3 seconds tick with a rising shot-clock beep and a pulse on the timer.
@@ -148,7 +148,9 @@ Calls such as Mesh, Four Verts, Inside Zone, Cover 3, Soft Zone, and Arena Blitz
 3. Steps a 2D simulation: routes and separation, pass rush vs blocks, QB read and throw, catch or break-up or pick, run lanes, pursuit, and tackles.
 4. Emits **tracks** (per-athlete keyframes), the **ball** path, **actions** (snap, throw, catch, tackle, sack, td, int...), presentation events, and a matchup-based **why** caption ("Rex beat Walk-on CB on a Post, 4.2 yards of separation...").
 
-**Dive tackles**: a pursuer who stays just out of reach of the ball carrier (within 1.8 yards past his reach for a beat) may lay out. About half of those chances become a dive, on roughly 4% of carries, at most two per carry. The make chance is 20–65%: higher with the diver's power, speed and vision and a smaller gap, lower against an elusive carrier. A made dive is the tackle; a miss leaves the diver on the turf and out of the chase. Captions say "slipped a diving X" or "X dove and tripped him up from behind".
+**Pursuit is physical**: each chaser starts from where he actually is on the field (0.22 s reaction after he is freed from his block or route) and keeps a trail of where he has been through the carry. Every move toward the ball, including a juke whiff, a dive's lunge, and the final tackle, runs from the end of that trail at no more than his top speed. Blockers engage and shed at a running pace too. `tests/unit/sim/spatial.test.ts` checks that divers and tacklers never close faster than they can run.
+
+**Dive tackles**: a pursuer who can't quite reach the ball carrier on foot (no more than 1 yard short) may lay out. He launches 0.4 s before contact and lands at the carrier's hip (1.5 yards). The lunge covers only what he could run in that time plus the gap. Dives happen on about 6% of carries, at most two per carry, and about 38% of them make the tackle. The make chance is 20–65%: higher with the diver's power, speed and vision and a smaller gap, lower against an elusive carrier. A made dive is the tackle; a miss leaves the diver on the turf and out of the chase. Captions say "slipped a diving X" or "X dove and tripped him up from behind".
 
 **Possession**: ball keys are sorted with the hand-off key last at equal times, so a catch, pick or hand-off always leaves the new holder carrying the ball (`tests/unit/sim/spatial.test.ts` checks every TD scorer holds it).
 
@@ -157,9 +159,14 @@ The same seed always yields the same play (`tests/unit/sim/determinism.test.ts`)
 ## Watchable football (presentation)
 
 - **3D arena** (three.js via react-three-fiber): striped field, end zones, stadium bowl with a crowd that reacts to the action, light towers, scoreboard.
-- **Branding**: the GFL (Gridiron Football League) shield, a pro-league style crest (`src/brand/gflShield.ts`), is painted at midfield, shown on the main menu (`src/ui/GflShield.tsx`) and used as the favicon (`scripts/write-favicon.ts`). End zones read "GFL" outside a match.
-- **Chibi athletes**: code-built rigs with per-position builds, team colors, AI face decals, and a toon/outline look. Animation states: idle, stance, run, backpedal, QB dropback (faces downfield, ball at the chest, stepping backward), throw, catch, block, tackle, dive, celebrate.
-- **Crowd audio** (`src/audio/crowd.ts`): cheers, groans ("aww"), boos and the ambient bed are synthesized voices: dozens of sawtooth sources with vibrato and pitch contours through vowel formant filters, panned across the stands, with claps, finger whistles and a stadium reverb. They render once in the background with an OfflineAudioContext; filtered noise stands in until they are ready. The bed gets louder and brighter with the action.
+- **Branding**: the GFL (Gridiron Football League) shield, a pro-league style crest (`src/brand/gflShield.ts`), is painted at midfield, shown on the main menu (`src/ui/GflShield.tsx`) and used as the favicon (`scripts/write-favicon.ts`). The "GFL" letters are chamfered block-letter paths (`LETTERS_PATH`), centered on the shield and raised into its upper half, so they look the same in every font environment. End zones read "GFL" outside a match.
+- **Chibi athletes**: code-built rigs with per-position builds, team colors, and a toon/outline look. Animation states: idle, stance, run, backpedal, QB dropback (faces downfield, ball at the chest, stepping backward), throw, catch, block, tackle, dive, celebrate.
+  - **Helmet**: a real shell (one merged mesh) with an open face, jaw guards, a crown stripe in the team's contrast color, a star decal on each side, a tube face mask (two horizontal bars and a center bar), and an optional tinted visor.
+  - **Face**: a stylized, hand-drawn canvas face (`faceTexture` in `src/arena/athlete/materials.ts`) set inside the shell. It has cartoon eyes with catchlights, eye black, brows and a mouth for each of three expressions (focused, fierce, grin), and optional stubble or beard in the hair color. The AI-generated portraits are used only on 2D cards.
+- **Crowd audio** (`src/audio/crowd.ts`): real stadium recordings, all CC0 public domain from Freesound. `npm run audio:crowd` (`scripts/process-crowd-audio.ts`) downloads them, then cuts, fades and loudness-normalizes the clips into `public/audio/crowd`. Studio walla gets stadium slap-back echoes.
+  - Two looping beds: a murmuring crowd (Viking Stadium, Stavanger) and a full roar (a Big Ten college football game). Excitement crossfades from one to the other, rising in an instant and settling slowly.
+  - Reactions: three cheers (the college stadium erupting on a big play, plus two closer crowds), two groans and a boo. Touchdowns and picks layer the stadium eruption with nearby fans a beat later. Other stinger moments (big catch, sack, ankle-breaker, big hit) get a smaller cheer.
+  - Sources: "College Football Game" by timmyg62, "Norwegian football match/soccer game ambience" by habbis92, "AF Crowd Cheer / Cheer Clapping / Boo Hiss" by mglennsound, "Crowd Sigh In Disappointment" by ShangusBurger (GameSoundCon 2024 walla), "aww" by phmiller42.
 - **Combat director** (`src/arena/CombatDirector.tsx`):
   - Each play runs huddle → jog to the line → set and cadence → live → whistle → celebration.
   - On big plays: hit-stop, camera shake, particles, a TD/INT/SACK stinger, and an instant replay with letterbox at half speed.
@@ -171,7 +178,7 @@ The same seed always yields the same play (`tests/unit/sim/determinism.test.ts`)
 ## UX
 
 - Hover any athlete (shop, bench, board, scouted board, live combat) for the full card: ratings, tags with active highlights, role fit, and sell value.
-- Click a coach in the lobby list to scout their boards read-only.
+- Click a coach in the lobby list to scout their boards read-only. Each coach's passives show as badges under their name; hover one to read it, any time, including during combat.
 - Hotkeys: **D** reroll, **F** buy XP, **E** sell hovered, **Space** ready, **Tab** switch side, **Esc** pause.
 - The match autosaves at the start of each prep phase. **Continue** on the main menu resumes it.
 

@@ -6,7 +6,7 @@ import { ATHLETES } from '../../../src/data/athletes.ts'
 import { PLAY_CALLS } from '../../../src/data/playCalls.ts'
 import { buildPlayDiagram } from '../../../src/sim/diagram.ts'
 import { runSeries } from '../../../src/sim/drive.ts'
-import { FIELD_WIDTH } from '../../../src/sim/field.ts'
+import { FIELD_WIDTH, runSpeed } from '../../../src/sim/field.ts'
 import { createCoach } from '../../../src/sim/match.ts'
 import type { CoachState, PlayResolution } from '../../../src/sim/types.ts'
 
@@ -101,8 +101,11 @@ describe('spatial resolver', () => {
   it('dives go at the ball carrier, and a made dive is the tackle', () => {
     let dives = 0
     let made = 0
-    for (let s = 0; s < 400; s++) {
-      for (const p of runSeries({ seed: 9_000 + s, offenseCoach: A, defenseCoach: B }).plays) {
+    for (let s = 0; s < 300; s++) {
+      const roster = [...ids].sort((x, y) => ((x.charCodeAt(1) * 31 + y.length * s) % 7) - ((y.charCodeAt(1) * 31 + x.length * s) % 7))
+      const off = team(`O${s}`, roster.slice(0, 15), 4 + (s % 4))
+      const def = team(`D${s}`, roster.slice(15, 30), 4 + ((s >> 2) % 4))
+      for (const p of runSeries({ seed: 9_000 + s, offenseCoach: off, defenseCoach: def }).plays) {
         for (const a of p.actions.filter((x) => x.kind === 'dive')) {
           dives++
           expect(ballHolder(p.ball, a.t - 0.01)).toBe(a.actors[1])
@@ -120,6 +123,26 @@ describe('spatial resolver', () => {
     expect(dives).toBeGreaterThan(5)
     expect(made).toBeGreaterThan(0)
     expect(made).toBeLessThan(dives)
+  })
+
+  it('divers and tacklers never close faster than they can run (a dive adds a short lunge)', () => {
+    const problems: string[] = []
+    for (const p of PLAYS) {
+      for (const a of p.actions) {
+        if (a.kind !== 'dive' && a.kind !== 'tackle') continue
+        const u = p.units.find((x) => x.uid === a.actors[0])!
+        const top = runSpeed(u.ratings.speed)
+        const tr = p.tracks[u.uid]!
+        for (let i = 1; i < tr.length; i++) {
+          const k0 = tr[i - 1]!
+          const k1 = tr[i]!
+          if (k1.t < a.t - 1.2 || k0.t > a.t || k1.t - k0.t < 1e-6) continue
+          const v = Math.hypot(k1.x - k0.x, k1.y - k0.y) / (k1.t - k0.t)
+          if (v > top * 1.4) problems.push(`${a.kind} by ${u.uid} at ${v.toFixed(1)} yd/s (top ${top.toFixed(1)}): ${p.why}`)
+        }
+      }
+    }
+    expect(problems.slice(0, 5)).toEqual([])
   })
 
   it('touchdowns end in the end zone and sacks lose yards', () => {
