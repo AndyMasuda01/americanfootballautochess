@@ -204,6 +204,8 @@ export type ActionKind =
   | 'drop'
   | 'incomplete'
   | 'juke'
+  /** Actors: [diver, carrier]. Followed by a `tackle` at the same time when the dive got him. */
+  | 'dive'
   | 'block_win'
   | 'block_loss'
   | 'pressure'

@@ -13,12 +13,14 @@ export const CLIP_NAMES = [
   'run',
   'sprint',
   'backpedal',
+  'dropback',
   'block',
   'rush',
   'throw',
   'catch',
   'juke',
   'tackle',
+  'dive',
   'fall',
   'celebrate',
   'kick',
@@ -35,12 +37,14 @@ export const LOOPING: Record<ClipName, boolean> = {
   run: true,
   sprint: true,
   backpedal: true,
+  dropback: true,
   block: true,
   rush: true,
   throw: false,
   catch: false,
   juke: false,
   tackle: false,
+  dive: false,
   fall: false,
   celebrate: true,
   kick: false,
@@ -147,6 +151,13 @@ export function getClips(baseHipsY: number): Map<ClipName, THREE.AnimationClip> 
     { hipsY: -0.1, spine: [0, 0, 0.05], legL: [0, 0, 0.3], legR: [0, 0, -0.4], shinL: [0, 0, -0.8], shinR: [0, 0, -0.6], armL: [-0.3, 0, -0.3], armR: [0.3, 0, 0.4], forearmL: [0, 0, 1], forearmR: [0, 0, 1] },
     { hipsY: -0.15, spine: [0, 0, 0.05], legL: [0, 0, -0.4], legR: [0, 0, 0.3], shinL: [0, 0, -0.6], shinR: [0, 0, -0.8], armL: [-0.3, 0, 0.4], armR: [0.3, 0, -0.3], forearmL: [0, 0, 1], forearmR: [0, 0, 1] },
   ], B))
+  // Quarterback drop: eyes downfield, ball held high in both hands, quick backward steps.
+  const hold: Pose = { armR: [-0.45, 0, 1.05], forearmR: [0, 0, 1.25], armL: [0.45, 0, 1.05], forearmL: [0, 0, 1.25], head: [0, 0, 0.05] }
+  m.set('dropback', clip('dropback', [0, 0.17, 0.34], [
+    { ...hold, hipsY: -0.12, spine: [0, 0.06, -0.08], legL: [0, 0, -0.5], shinL: [0, 0, -0.25], legR: [0, 0, 0.3], shinR: [0, 0, -0.6] },
+    { ...hold, hipsY: -0.07, spine: [0, -0.06, -0.08], legL: [0, 0, 0.3], shinL: [0, 0, -0.6], legR: [0, 0, -0.5], shinR: [0, 0, -0.25] },
+    { ...hold, hipsY: -0.12, spine: [0, 0.06, -0.08], legL: [0, 0, -0.5], shinL: [0, 0, -0.25], legR: [0, 0, 0.3], shinR: [0, 0, -0.6] },
+  ], B))
   const blockA: Pose = { hipsY: -0.3, spine: [0, 0, -0.55], head: [0, 0, 0.4], armL: [-0.1, 0, 1.45], armR: [0.1, 0, 1.2], forearmL: [0, 0, 0.35], forearmR: [0, 0, 0.7], legL: [0, 0, 0.7], shinL: [0, 0, -1.0], legR: [0, 0, -0.2], shinR: [0, 0, -0.6] }
   const blockB: Pose = { ...blockA, hipsY: -0.26, armL: [-0.1, 0, 1.2], armR: [0.1, 0, 1.45], forearmL: [0, 0, 0.7], forearmR: [0, 0, 0.35], legL: [0, 0, -0.2], shinL: [0, 0, -0.6], legR: [0, 0, 0.7], shinR: [0, 0, -1.0] }
   m.set('block', clip('block', [0, 0.3, 0.6], [blockA, blockB, blockA], B))
@@ -175,6 +186,14 @@ export function getClips(baseHipsY: number): Map<ClipName, THREE.AnimationClip> 
     { hipsY: -0.35, spine: [0, 0, -1.35], head: [0, 0, 1.0], armL: [-0.5, 0, 2.6], armR: [0.5, 0, 2.6], forearmL: [0.6, 0, 0.3], forearmR: [-0.6, 0, 0.3], legL: [0, 0, -0.4], legR: [0, 0, -0.9] },
     { hipsY: -1.0, spine: [0, 0, -1.55], head: [0, 0, 1.2], armL: [-0.6, 0, 2.9], armR: [0.6, 0, 2.9], forearmL: [0.9, 0, 0.6], forearmR: [-0.9, 0, 0.6], legL: [0, 0, -1.0], legR: [0, 0, -1.2] },
     { hipsY: -1.15, spine: [0, 0, -1.55], head: [0, 0, 1.2], armL: [-0.6, 0, 2.9], armR: [0.6, 0, 2.9], forearmL: [0.9, 0, 0.6], forearmR: [-0.9, 0, 0.6], legL: [0, 0, -1.1], legR: [0, 0, -1.3] },
+  ], B))
+  // Gather, launch, fly flat with arms out at the carrier's legs (0.32 s = contact), then belly-flop and stay down.
+  m.set('dive', clip('dive', [0, 0.14, 0.32, 0.55, 0.9], [
+    { hipsY: -0.2, spine: [0, 0, -0.7], head: [0, 0, 0.5], armL: [-0.2, 0, 1.2], armR: [0.2, 0, 1.2], legL: [0, 0, 0.6], shinL: [0, 0, -1.0], legR: [0, 0, -0.3], shinR: [0, 0, -0.5] },
+    { hipsY: -0.15, spine: [0, 0, -1.15], head: [0, 0, 0.9], armL: [-0.3, 0, 2.6], armR: [0.3, 0, 2.6], forearmL: [0, 0, 0.1], forearmR: [0, 0, 0.1], legL: [0, 0, -0.2], shinL: [0, 0, -0.3], legR: [0, 0, -0.8], shinR: [0, 0, -0.2] },
+    { hipsY: -0.75, spine: [0, 0, -1.5], head: [0, 0, 1.15], armL: [-0.35, 0, 2.95], armR: [0.35, 0, 2.95], forearmL: [0, 0, 0.05], forearmR: [0, 0, 0.05], legL: [0, 0, -1.1], shinL: [0, 0, -0.2], legR: [0, 0, -1.25], shinR: [0, 0, -0.35] },
+    { hipsY: -1.2, spine: [0, 0, -1.55], head: [0, 0, 1.25], armL: [-0.4, 0, 2.9], armR: [0.4, 0, 2.9], forearmL: [0, 0, 0.3], forearmR: [0, 0, 0.3], legL: [0, 0, -1.35], shinL: [0, 0, -0.2], legR: [0, 0, -1.45], shinR: [0, 0, -0.2] },
+    { hipsY: -1.25, spine: [0, 0, -1.55], head: [0, 0.3, 1.2], armL: [-0.5, 0, 2.8], armR: [0.5, 0, 2.8], forearmL: [0, 0, 0.5], forearmR: [0, 0, 0.5], legL: [0, 0, -1.4], shinL: [0, 0, -0.3], legR: [0, 0, -1.45], shinR: [0, 0, -0.15] },
   ], B))
   m.set('fall', clip('fall', [0, 0.25, 0.55, 0.8], [
     { hipsY: 0, spine: [0, 0, 0.2], armL: [-0.8, 0, 0.6], armR: [0.8, 0, 0.6] },

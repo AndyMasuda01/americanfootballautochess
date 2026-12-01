@@ -113,7 +113,7 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
     ? combat.step === 'human-offense'
       ? [human.displayName, combat.opponentName]
       : [combat.opponentName, human.displayName]
-    : ['GRIDIRON', 'AUTOCHESS']
+    : ['GFL', 'GFL']
 
   return (
     <Canvas

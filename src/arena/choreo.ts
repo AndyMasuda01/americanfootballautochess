@@ -51,6 +51,10 @@ export function beatFor(a: ActionEvent, reducedMotion = false): Beat {
     case 'juke':
       Object.assign(base, { vfx: ['speedlines', 'turf'], crowd: 0.65, hitStopMs: 60, stinger: a.impact >= 0.6 ? 'ANKLES!' : null })
       break
+    case 'dive':
+      // A made dive is followed by its tackle beat (sound and shake); a missed one just kicks up turf.
+      Object.assign(base, { vfx: ['turf', 'dust'], crowd: big ? 0.7 : 0.6, stinger: big ? 'SHOESTRING!' : null })
+      break
     case 'block_win':
       Object.assign(base, { sound: 'hit', vfx: ['dust'], shake: 0.05, crowd: 0.35 })
       break

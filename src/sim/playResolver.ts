@@ -211,11 +211,18 @@ type CarrierResult = {
   touchdown: boolean
   tackler: FieldUnit | null
   jukes: { t: number; defender: FieldUnit; at: Vec }[]
+  /** Diving attempts by pursuers who were a step short; `made` means the dive was the tackle. */
+  dives: { t: number; defender: FieldUnit; at: Vec; made: boolean }[]
   contactT: number
   fumble: boolean
 }
 
-type ChaseCandidate = { u: FieldUnit; pos: Vec; eligibleT: number }
+type ChaseCandidate = { u: FieldUnit; pos: Vec; eligibleT: number; diveChecked?: boolean }
+
+/** How far past a pursuer's reach a dive can still get a hand on the carrier (yards). */
+const DIVE_REACH = 1.8
+/** Chance a pursuer who ends up a step short actually leaves his feet. */
+const DIVE_ATTEMPT = 0.5
 
 /**
  * Run a ball carrier downfield against pursuing defenders. Contacts come from geometry (who can reach the carrier first),
@@ -243,26 +250,70 @@ function runCarrier(
 
   const remaining = [...chasers]
   const jukes: CarrierResult['jukes'] = []
+  const dives: CarrierResult['dives'] = []
   let tackler: FieldUnit | null = null
   let contactT = 0
   let end: Vec = waypoints.at(-1)!
   let path = polyline(waypoints, speed, startT)
+  const fallFrom = (at: Vec, t: number, distance: number) => {
+    const traveled: Vec[] = []
+    for (let i = 0; i < waypoints.length; i++) if (path.times[i]! < t) traveled.push(waypoints[i]!)
+    const fall = clampToField(at.x + direction * distance, at.y)
+    waypoints = [...traveled, at, fall]
+    path = polyline(waypoints, speed, startT)
+    end = fall
+  }
 
-  for (let iter = 0; iter < 7; iter++) {
+  for (let iter = 0; iter < 10; iter++) {
     path = polyline(waypoints, speed, startT)
     let best: { c: ChaseCandidate; t: number } | null = null
+    let near: { c: ChaseCandidate; t: number; gap: number } | null = null
     for (const c of remaining) {
       // Pursuers lose a beat reacting and take imperfect angles.
       const vd = runSpeed(c.u.ratings.speed) * (0.84 + 0.1 * n(c.u.ratings.vision))
       const t0 = Math.max(startT, c.eligibleT)
+      let reached = false
+      let gap = Infinity
+      let gapT = 0
       for (let t = t0; t <= path.endT + 0.01; t += 0.05) {
         const p = path.at(t)
         const reach = vd * Math.max(0, t - c.eligibleT - 0.2) + 1.0
-        if (dist(c.pos.x, c.pos.y, p.x, p.y) <= reach) {
+        const d = dist(c.pos.x, c.pos.y, p.x, p.y)
+        if (d <= reach) {
           if (!best || t < best.t) best = { c, t }
+          reached = true
           break
         }
+        // A dive needs a pursuer at full speed, not one still reacting.
+        if (t - c.eligibleT > 0.7 && d - reach < gap) {
+          gap = d - reach
+          gapT = t
+        }
       }
+      const spaced = dives.length < 2 && (dives.length === 0 || gapT > dives.at(-1)!.t + 0.5)
+      if (!reached && !c.diveChecked && spaced && gap < DIVE_REACH && (!near || gapT < near.t)) near = { c, t: gapT, gap }
+    }
+
+    // A pursuer who will end up a step short may leave his feet before anyone else gets there.
+    if (near && (!best || near.t < best.t)) {
+      near.c.diveChecked = true
+      if (rng() < DIVE_ATTEMPT) {
+        const d = near.c.u
+        const at = path.at(near.t)
+        const skill = 0.45 * n(d.ratings.power) + 0.3 * n(d.ratings.speed) + 0.25 * n(d.ratings.vision)
+        const pMake = clamp(0.55 + 0.5 * (skill - elusive) - 0.2 * (near.gap / DIVE_REACH), 0.2, 0.65)
+        remaining.splice(remaining.indexOf(near.c), 1)
+        if (rng() < pMake) {
+          dives.push({ t: near.t, defender: d, at, made: true })
+          tackler = d
+          contactT = near.t
+          // Tripped up from behind: the carrier stumbles forward a little before going down.
+          fallFrom(at, near.t, 0.8 + n(carrier.ratings.power) * 0.8)
+          break
+        }
+        dives.push({ t: near.t, defender: d, at, made: false })
+      }
+      continue
     }
     if (!best) break
 
@@ -301,14 +352,7 @@ function runCarrier(
 
     tackler = d
     contactT = best.t
-    const fall = clampToField(contactAt.x + direction * (0.6 + n(carrier.ratings.power) * 1.4), contactAt.y)
-    const traveled: Vec[] = []
-    for (let i = 0; i < waypoints.length; i++) {
-      if (path.times[i]! < best.t) traveled.push(waypoints[i]!)
-    }
-    waypoints = [...traveled, contactAt, fall]
-    path = polyline(waypoints, speed, startT)
-    end = fall
+    fallFrom(contactAt, best.t, 0.6 + n(carrier.ratings.power) * 1.4)
     break
   }
 
@@ -323,7 +367,7 @@ function runCarrier(
     const hit = n(tackler.ratings.power) - n(carrier.ratings.power)
     fumble = rng() < clamp(0.012 + 0.04 * Math.max(0, hit), 0.005, 0.05)
   }
-  return { path: path.at, endT, end, touchdown, tackler, jukes, contactT, fumble }
+  return { path: path.at, endT, end, touchdown, tackler, jukes, dives, contactT, fumble }
 }
 
 /** After the ball is live, every defender (except overrides) chases the carrier. */
@@ -356,7 +400,26 @@ function contactOverrides(ctx: Ctx, res: CarrierResult, direction: 1 | -1 = 1): 
     )
     handled.add(d.uid)
   }
-  if (res.tackler) {
+  // Divers lunge at the carrier's heels, then slide out on the turf (and stay down if they missed).
+  for (const dv of res.dives) {
+    const d = dv.defender
+    const before = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
+    const launchT = Math.max(0, dv.t - 0.32)
+    const from = before(launchT)
+    const meet = res.path(dv.t)
+    const hit = { x: meet.x - direction * 0.9, y: meet.y + (from.y > meet.y ? 0.35 : -0.35) }
+    const slide = clampToField(hit.x + direction * (dv.made ? 0.9 : 1.4), hit.y)
+    ctx.motion.set(
+      d.uid,
+      sequence([
+        { from: 0, fn: before },
+        { from: launchT, fn: easeBetween(from, hit, launchT, dv.t) },
+        { from: dv.t, fn: easeBetween(hit, slide, dv.t, dv.t + 0.35) },
+      ]),
+    )
+    handled.add(d.uid)
+  }
+  if (res.tackler && !res.dives.some((dv) => dv.made)) {
     const d = res.tackler
     const before = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
     const t0 = Math.max(0, res.contactT - 0.55)
@@ -930,6 +993,9 @@ function finishCarry(
   pursuitMotions(ctx, def, fromT + 0.1, res.endT, res.path, handled)
   offenseFollow(ctx, teammates, fromT + 0.4, res.path, new Set([carrier.uid]))
   for (const j of res.jukes) act(ctx, j.t, 'juke', [carrier.uid, j.defender.uid], j.at, 0.5)
+  for (const dv of res.dives) act(ctx, dv.t, 'dive', [dv.defender.uid, carrier.uid], dv.at, dv.made ? 0.7 : 0.45)
+  const missedDives = res.dives.filter((dv) => !dv.made)
+  const divingStop = res.dives.some((dv) => dv.made)
 
   let yards = Math.round(res.end.x - los)
   let why = baseWhy
@@ -940,12 +1006,14 @@ function finishCarry(
     yards = GOAL_X - los
     act(ctx, res.endT, 'td', [carrier.uid], res.end, 1)
     if (res.jukes.length) why += `, broke ${res.jukes.length} tackle${res.jukes.length > 1 ? 's' : ''} and took it to the house`
+    else if (missedDives.length) why += `, slipped ${shortName(missedDives[0]!.defender)}'s diving try and took it to the house`
     else why += ' and outran everyone to the end zone'
   } else if (res.tackler) {
     const big = clamp(0.35 + n(res.tackler.ratings.power) * 0.4 + (yards < 1 ? 0.15 : 0), 0.3, 0.9)
     act(ctx, res.contactT, 'tackle', [res.tackler.uid, carrier.uid], res.path(res.contactT), big)
     if (res.jukes.length) why += `, juked ${res.jukes.map((j) => shortName(j.defender)).join(' and ')}`
-    why += `; ${shortName(res.tackler)} made the stop`
+    if (missedDives.length) why += `, slipped a diving ${shortName(missedDives[0]!.defender)}`
+    why += divingStop ? `; ${shortName(res.tackler)} dove and tripped him up from behind` : `; ${shortName(res.tackler)} made the stop`
     if (res.fumble) {
       fumble = true
       turnover = true
@@ -1267,7 +1335,11 @@ export function resolvePlay(input: PlayInput): PlayResolution {
     const fn = ctx.motion.get(u.uid) ?? (() => ctx.start.get(u.uid)!)
     tracks[u.uid] = sampleTrack(fn, duration)
   }
-  const ball = [...ctx.ball].sort((a, b) => a.t - b.t)
+  // Flight samples are rounded, so round possession keys the same way; at equal times possession wins (sorted last),
+  // otherwise a catch can land a hair before the flight's final sample and leave the ball loose behind the runner.
+  const ball = ctx.ball
+    .map((k) => ({ ...k, t: round3(k.t) }))
+    .sort((a, b) => a.t - b.t || (a.holder ? 1 : 0) - (b.holder ? 1 : 0))
 
   // Down and distance.
   const ps = input.playState

@@ -11,6 +11,7 @@ const ONE_SHOT: Partial<Record<ActionEvent['kind'], { actor: number; clip: ClipN
   catch: [{ actor: 0, clip: 'catch', lead: 0.25, tail: 0.3 }],
   int: [{ actor: 0, clip: 'catch', lead: 0.25, tail: 0.3 }],
   juke: [{ actor: 0, clip: 'juke', lead: 0.1, tail: 0.35 }],
+  dive: [{ actor: 0, clip: 'dive', lead: 0.32, tail: 9, hold: true }],
   tackle: [
     { actor: 0, clip: 'tackle', lead: 0.18, tail: 9, hold: true },
     { actor: 1, clip: 'fall', lead: 0.05, tail: 9, hold: true },
@@ -41,7 +42,12 @@ export function buildActionIndex(play: Pick<PlayResolution, 'actions'>): Map<str
       index.set(uid, list)
     }
   }
-  for (const list of index.values()) list.sort((x, y) => x.start - y.start)
+  for (const [uid, list] of index) {
+    // A diving tackler stays in his dive instead of switching to the standing tackle.
+    const dive = list.find((w) => w.clip === 'dive')
+    const kept = dive ? list.filter((w) => !(w.clip === 'tackle' && w.end >= dive.start)) : list
+    index.set(uid, kept.sort((x, y) => x.start - y.start))
+  }
   return index
 }
 
@@ -97,7 +103,8 @@ function activeWindow(windows: ActionWindow[] | undefined, t: number): ActionWin
 function locomotion(i: AnimInput): AnimOutput {
   const s = i.speed
   if (s < 0.6) return { clip: 'idle', timeScale: 1, oneShotTime: null }
-  if (i.forwardness < -0.3 && s < 6) return { clip: 'backpedal', timeScale: Math.max(0.6, s / 3.5), oneShotTime: null }
+  const qb = i.unit.position === 'QB' && i.unit.team === 'offense'
+  if (i.forwardness < -0.3 && s < (qb ? 7.5 : 6)) return { clip: qb ? 'dropback' : 'backpedal', timeScale: Math.max(0.6, s / (qb ? 4 : 3.5)), oneShotTime: null }
   if (s < 3.2) return { clip: 'jog', timeScale: Math.max(0.6, s / 2.6), oneShotTime: null }
   if (s < 6.5) return { clip: 'run', timeScale: s / 5.2, oneShotTime: null }
   return { clip: 'sprint', timeScale: s / 7.6, oneShotTime: null }

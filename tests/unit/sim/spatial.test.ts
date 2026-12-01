@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { arrangeBoards } from '../../../src/ai/standardAi.ts'
+import { buildActionIndex } from '../../../src/arena/athlete/animState.ts'
+import { ballHolder } from '../../../src/arena/trackSample.ts'
 import { ATHLETES } from '../../../src/data/athletes.ts'
 import { PLAY_CALLS } from '../../../src/data/playCalls.ts'
 import { buildPlayDiagram } from '../../../src/sim/diagram.ts'
@@ -73,6 +75,51 @@ describe('spatial resolver', () => {
       if (!(p.duration > 0) || p.why.length < 10) problems.push(`bad duration/why: ${p.why}`)
     }
     expect(problems.slice(0, 5)).toEqual([])
+  })
+
+  it('the ball stays with whoever caught, took or recovered it until the play ends', () => {
+    const problems: string[] = []
+    for (const p of PLAYS) {
+      for (const a of p.actions) {
+        if (!['catch', 'int', 'handoff'].includes(a.kind)) continue
+        const taker = a.kind === 'handoff' ? a.actors[1] : a.actors[0]
+        const end = p.actions.find((x) => x.t > a.t && ['tackle', 'td', 'fumble', 'whistle'].includes(x.kind))!.t
+        for (let t = a.t + 0.02; t < end; t += 0.1) {
+          const h = ballHolder(p.ball, t)
+          if (h !== taker) {
+            problems.push(`${a.kind} by ${taker} but ball held by ${h} at ${t.toFixed(2)}: ${p.why}`)
+            break
+          }
+        }
+      }
+      const td = p.actions.find((a) => a.kind === 'td')
+      if (td && ballHolder(p.ball, td.t) !== td.actors[0]) problems.push(`scorer not holding the ball: ${p.why}`)
+    }
+    expect(problems.slice(0, 5)).toEqual([])
+  })
+
+  it('dives go at the ball carrier, and a made dive is the tackle', () => {
+    let dives = 0
+    let made = 0
+    for (let s = 0; s < 400; s++) {
+      for (const p of runSeries({ seed: 9_000 + s, offenseCoach: A, defenseCoach: B }).plays) {
+        for (const a of p.actions.filter((x) => x.kind === 'dive')) {
+          dives++
+          expect(ballHolder(p.ball, a.t - 0.01)).toBe(a.actors[1])
+          const tackle = p.actions.find((x) => x.kind === 'tackle' && x.t === a.t && x.actors[0] === a.actors[0])
+          if (tackle) {
+            made++
+            expect(tackle.actors).toEqual(a.actors)
+            expect(buildActionIndex(p).get(a.actors[0]!)!.map((w) => w.clip)).toContain('dive')
+            expect(buildActionIndex(p).get(a.actors[0]!)!.map((w) => w.clip)).not.toContain('tackle')
+          }
+        }
+      }
+    }
+    // Rare, and they can miss.
+    expect(dives).toBeGreaterThan(5)
+    expect(made).toBeGreaterThan(0)
+    expect(made).toBeLessThan(dives)
   })
 
   it('touchdowns end in the end zone and sacks lose yards', () => {

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { playSound } from '../../audio/sfx.ts'
 import { PASSIVE_PICK_MS, type CombatLogEntry, type MatchControllerState } from '../../app/matchController.ts'
 import type { MatchAction } from '../../app/matchReducer.ts'
 import { updateSettings, useSettings, type PlaybackSpeed } from '../../app/settings.ts'
@@ -17,13 +18,22 @@ function Timer({ endsAt, total, paused }: { endsAt: number | null; total: number
     const id = setInterval(() => setNow(Date.now()), 250)
     return () => clearInterval(id)
   }, [])
-  if (endsAt === null) return null
-  const left = Math.max(0, endsAt - now)
+  const left = endsAt === null ? 0 : Math.max(0, endsAt - now)
   const secs = Math.ceil(left / 1000)
+  const ticked = useRef<number | null>(null)
+  useEffect(() => {
+    if (endsAt === null || paused || secs < 1 || secs > 3 || ticked.current === secs) return
+    ticked.current = secs
+    playSound('countdown', secs)
+  }, [secs, endsAt, paused])
+  useEffect(() => {
+    ticked.current = null
+  }, [endsAt])
+  if (endsAt === null) return null
   const frac = Math.min(1, left / total)
   const C = 2 * Math.PI * 18
   return (
-    <div className={`timer${secs <= 10 ? ' is-low' : ''}`} data-testid="prep-timer" title={paused ? 'Paused' : 'Auto-ready at zero'}>
+    <div className={`timer${secs <= 10 ? ' is-low' : ''}${secs <= 3 && !paused ? ' is-final' : ''}`} key={secs <= 3 ? secs : 'timer'} data-testid="prep-timer" title={paused ? 'Paused' : 'Auto-ready at zero'}>
       <svg width={44} height={44}>
         <circle cx={22} cy={22} r={18} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth={4} />
         <circle cx={22} cy={22} r={18} fill="none" stroke={secs <= 10 ? '#ff5a6a' : '#ffcf4a'} strokeWidth={4} strokeDasharray={`${C * frac} ${C}`} strokeLinecap="round" />

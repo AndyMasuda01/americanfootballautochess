@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
+import { drawGflShield } from '../brand/gflShield.ts'
 import { FIELD_WIDTH } from '../sim/field.ts'
 import { fieldToWorld } from './coords.ts'
 
@@ -77,27 +78,13 @@ function drawField(homeName: string, awayName: string): HTMLCanvasElement {
       ctx.restore()
     }
   }
-  // Midfield logo.
+  // Midfield logo: the GFL shield, painted on the 50.
   ctx.save()
   ctx.translate(60 * PX_PER_YARD, h / 2)
   // The broadcast camera sits on the low-y sideline, so flip the emblem to read upright from there.
   ctx.rotate(Math.PI)
-  ctx.globalAlpha = 0.55
-  ctx.lineWidth = PX_PER_YARD * 0.5
-  ctx.strokeStyle = '#ffcf4a'
-  ctx.beginPath()
-  ctx.arc(0, 0, PX_PER_YARD * 4.4, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.fillStyle = 'rgba(20,16,48,0.55)'
-  ctx.beginPath()
-  ctx.arc(0, 0, PX_PER_YARD * 4.1, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.fillStyle = '#ffcf4a'
-  ctx.beginPath()
-  ctx.ellipse(0, -PX_PER_YARD * 1.2, PX_PER_YARD * 1.9, PX_PER_YARD * 1.1, 0, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.font = `900 ${Math.round(PX_PER_YARD * 1.5)}px "Arial Black", sans-serif`
-  ctx.fillText('GRIDIRON', 0, PX_PER_YARD * 1.6)
+  ctx.globalAlpha = 0.92
+  drawGflShield(ctx, PX_PER_YARD * 10)
   ctx.restore()
   // Sidelines.
   ctx.lineWidth = 8

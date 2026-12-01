@@ -331,7 +331,9 @@ export function CombatDirector(props: DirectorProps) {
           moveDir = Math.atan2(-v.vy, v.vx)
           // Defenders backpedal in coverage: keep facing the offense while drifting backward.
           const backpedal = u.team === 'defense' && v.vx > 0 && speed < 6 && Math.abs(v.vx) > Math.abs(v.vy) && tTrack < 2.2
-          if (speed > 0.9) heading = backpedal ? Math.PI : moveDir
+          // Quarterbacks drop back facing downfield, eyes on their reads.
+          const dropback = u.team === 'offense' && u.position === 'QB' && v.vx < -0.3 && speed < 7.5 && Math.abs(v.vx) > Math.abs(v.vy) * 0.7
+          if (speed > 0.9) heading = backpedal ? Math.PI : dropback ? 0 : moveDir
         }
       }
       a.setPosition(px, pz)
@@ -445,7 +447,8 @@ export function CombatDirector(props: DirectorProps) {
       cam.focus.lerp(bp, Math.min(1, dt * 6))
     } else if (seg.name === 'celebrate' && scoredBy) {
       cam.mode = 'orbit'
-      cam.focus.lerp(bp, Math.min(1, dt * 3))
+      const scorer = tdAction ? actors.current.get(tdAction.actors[0]!) : undefined
+      cam.focus.lerp(scorer ? v1.set(scorer.object.position.x, 0, scorer.object.position.z) : bp, Math.min(1, dt * 3))
     } else if (c.pt < c.punchUntil) {
       cam.mode = 'punch'
       cam.focus.lerp(bp, Math.min(1, dt * 8))

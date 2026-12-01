@@ -17,7 +17,7 @@ All numbers live in `src/data/rules.fixture.ts`; `tests/unit/gameDesignContract.
 3. **Shop**: 5 offers rolled by your level's odds from the shared pool. Buy, sell (full refund by star value), reroll (2 gold), or **lock** the shop for next round.
 4. **Place**: drag athletes from the 9-slot bench onto the **offense** and **defense** 7×4 hex boards. One athlete may play both sides (two-way).
 5. **Call**: choose one offensive and one defensive play call. Each drawer entry shows an adaptive diagram of the call drawn over your actual board.
-6. **Ready**: press Ready (Space), or the 45 s soft timer auto-readies. Pausing freezes the timer.
+6. **Ready**: press Ready (Space), or the 45 s soft timer auto-readies. Pausing freezes the timer. The last 3 seconds tick with a rising shot-clock beep and a pulse on the timer.
 7. **Combat**: series play out, ending in a round summary (outcome, every lobby line, merges).
 
 On rounds 1, 5, 9 and 13 a **passive offering** pops up before you can Ready (see below).
@@ -148,16 +148,22 @@ Calls such as Mesh, Four Verts, Inside Zone, Cover 3, Soft Zone, and Arena Blitz
 3. Steps a 2D simulation: routes and separation, pass rush vs blocks, QB read and throw, catch or break-up or pick, run lanes, pursuit, and tackles.
 4. Emits **tracks** (per-athlete keyframes), the **ball** path, **actions** (snap, throw, catch, tackle, sack, td, int...), presentation events, and a matchup-based **why** caption ("Rex beat Walk-on CB on a Post, 4.2 yards of separation...").
 
+**Dive tackles**: a pursuer who stays just out of reach of the ball carrier (within 1.8 yards past his reach for a beat) may lay out. About half of those chances become a dive, on roughly 4% of carries, at most two per carry. The make chance is 20–65%: higher with the diver's power, speed and vision and a smaller gap, lower against an elusive carrier. A made dive is the tackle; a miss leaves the diver on the turf and out of the chase. Captions say "slipped a diving X" or "X dove and tripped him up from behind".
+
+**Possession**: ball keys are sorted with the hand-off key last at equal times, so a catch, pick or hand-off always leaves the new holder carrying the ball (`tests/unit/sim/spatial.test.ts` checks every TD scorer holds it).
+
 The same seed always yields the same play (`tests/unit/sim/determinism.test.ts`).
 
 ## Watchable football (presentation)
 
 - **3D arena** (three.js via react-three-fiber): striped field, end zones, stadium bowl with a crowd that reacts to the action, light towers, scoreboard.
-- **Chibi athletes**: code-built rigs with per-position builds, team colors, AI face decals, and a toon/outline look. Animation states: idle, stance, run, backpedal, throw, catch, block, tackle, celebrate.
+- **Branding**: the GFL (Gridiron Football League) shield, a pro-league style crest (`src/brand/gflShield.ts`), is painted at midfield, shown on the main menu (`src/ui/GflShield.tsx`) and used as the favicon (`scripts/write-favicon.ts`). End zones read "GFL" outside a match.
+- **Chibi athletes**: code-built rigs with per-position builds, team colors, AI face decals, and a toon/outline look. Animation states: idle, stance, run, backpedal, QB dropback (faces downfield, ball at the chest, stepping backward), throw, catch, block, tackle, dive, celebrate.
+- **Crowd audio** (`src/audio/crowd.ts`): cheers, groans ("aww"), boos and the ambient bed are synthesized voices: dozens of sawtooth sources with vibrato and pitch contours through vowel formant filters, panned across the stands, with claps, finger whistles and a stadium reverb. They render once in the background with an OfflineAudioContext; filtered noise stands in until they are ready. The bed gets louder and brighter with the action.
 - **Combat director** (`src/arena/CombatDirector.tsx`):
   - Each play runs huddle → jog to the line → set and cadence → live → whistle → celebration.
   - On big plays: hit-stop, camera shake, particles, a TD/INT/SACK stinger, and an instant replay with letterbox at half speed.
-  - Camera modes: broadcast, follow, QB, punch-in, orbit.
+  - Camera modes: broadcast, follow, QB, punch-in, orbit. The TD orbit circles the scorer, not the ball.
   - **Ball**: carriers hold it in the hand, tucked to the chest. Passes spiral along their flight and kicks tumble end over end. Once the sim lets go (incompletions, fumbles, field goals, the TD spike), `src/arena/ballPhysics.ts` takes over: the ball bounces erratically, slides, settles on its side and stops.
 - Playback at 1×/2×/4× and skip. Opponent series run at 1.5×. Reduced-motion and replay toggles live in settings.
 - Quality presets low/medium/high/auto. Auto steps down when frame rate drops.

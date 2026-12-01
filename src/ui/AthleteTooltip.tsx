@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { portraitUrl } from '../data/art.ts'
 import { ATHLETE_BY_ID, TIER_COLORS, TIER_NAMES } from '../data/athletes.ts'
 import { SCHEMES } from '../data/schemes.ts'
@@ -20,9 +21,22 @@ const RATING_LABELS: Record<keyof Ratings, string> = {
   vision: 'Vision',
 }
 
+/** Portrait image; retries once (the dev server may have restarted), then falls back to the athlete's initial. */
 export function Portrait({ def, size }: { def: AthleteDefinition; size?: number }) {
   const url = portraitUrl(def.artId)
-  if (url) return <img src={url} alt={def.displayName} width={size} height={size} draggable={false} />
+  const [attempt, setAttempt] = useState(0)
+  if (url && attempt < 2)
+    return (
+      <img
+        key={attempt}
+        src={attempt ? `${url}?retry=1` : url}
+        alt={def.displayName}
+        width={size}
+        height={size}
+        draggable={false}
+        onError={() => setTimeout(() => setAttempt((a) => a + 1), attempt ? 0 : 800)}
+      />
+    )
   return <span className="card__mono">{def.displayName.slice(0, 1)}</span>
 }
 
