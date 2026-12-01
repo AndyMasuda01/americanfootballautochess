@@ -25,6 +25,8 @@ test('buying an athlete puts it on the bench, where it can be hovered', async ({
   await page.mouse.move(p.x, p.y - 30)
   await expect(page.getByTestId('athlete-tooltip')).toBeVisible()
   await expect(page.getByTestId('athlete-tooltip')).toContainText('Speed')
+  await expect(page.getByTestId('rating-mods')).toContainText('fit')
+  await page.screenshot({ path: 'tests/output/tooltip_mods.png' })
   expect(realErrors(c)).toEqual([])
 })
 

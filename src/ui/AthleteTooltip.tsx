@@ -3,8 +3,8 @@ import { portraitUrl } from '../data/art.ts'
 import { ATHLETE_BY_ID, TIER_COLORS, TIER_NAMES } from '../data/athletes.ts'
 import { SCHEMES } from '../data/schemes.ts'
 import { findInstance } from '../sim/formation.ts'
-import { bestRoleFor, fitLabel, ROLE_LABELS, roleFit, roleForHex } from '../sim/hex.ts'
-import { effectiveRatings, passiveBoost } from '../sim/lineup.ts'
+import { bestRoleFor, fitLabel, fitScale, ROLE_LABELS, roleFit, roleForHex } from '../sim/hex.ts'
+import { effectiveRatings, passiveBoost, starMultiplier } from '../sim/lineup.ts'
 import { passiveTotals } from '../sim/passives.ts'
 import { countSchemeTags, RATING_KEYS } from '../sim/schemes.ts'
 import { sellValue } from '../sim/shop.ts'
@@ -56,6 +56,17 @@ type Body = {
   owner: CoachState | null
   sell: number | null
   where: string
+  /** Multipliers behind the shown ratings (stars, fit at `fitRole`, passive boost), as signed percentages. */
+  mods: { key: string; label: string; pct: number }[]
+}
+
+function ratingMods(def: AthleteDefinition, stars: number, role: Role, boost: number): Body['mods'] {
+  const mods: Body['mods'] = []
+  const star = starMultiplier(def, stars) - 1
+  if (stars > 1) mods.push({ key: 'stars', label: '★'.repeat(stars), pct: star })
+  mods.push({ key: 'fit', label: `${ROLE_LABELS[role]} fit`, pct: fitScale(roleFit(def, role)) - 1 })
+  if (boost) mods.push({ key: 'boost', label: 'Passives', pct: boost })
+  return mods
 }
 
 function bodyFor(hover: NonNullable<ReturnType<typeof useHover>>, coaches: CoachState[], side: Side, units: FieldUnit[]): Body | null {
@@ -63,7 +74,7 @@ function bodyFor(hover: NonNullable<ReturnType<typeof useHover>>, coaches: Coach
     const def = ATHLETE_BY_ID[hover.definitionId]
     if (!def) return null
     const role = bestRoleFor(def, side)
-    return { def, name: def.displayName, position: def.primaryPosition, stars: 1, role, side, ratings: def.ratings, base: def.ratings, owner: null, sell: null, where: 'In the shop' }
+    return { def, name: def.displayName, position: def.primaryPosition, stars: 1, role, side, ratings: def.ratings, base: def.ratings, owner: null, sell: null, where: 'In the shop', mods: [] }
   }
   if (hover.kind === 'instance') {
     const owner = coaches.find((c) => c.id === hover.coachId) ?? null
@@ -72,15 +83,22 @@ function bodyFor(hover: NonNullable<ReturnType<typeof useHover>>, coaches: Coach
     if (!owner || !inst || !def) return null
     const hex = owner.board[side][inst.instanceId]
     const role = hex ? roleForHex(side, hex) : bestRoleFor(def, side)
-    const { ratings } = effectiveRatings(def, inst.stars, role, undefined, passiveBoost(owner, inst))
+    const boost = passiveBoost(owner, inst)
+    const { ratings } = effectiveRatings(def, inst.stars, role, undefined, boost)
     const other: Side = side === 'offense' ? 'defense' : 'offense'
-    const where = hex ? `${side === 'offense' ? 'Offense' : 'Defense'} • ${ROLE_LABELS[role]}` : owner.board[other][inst.instanceId] ? `Playing ${other}` : 'Bench'
-    return { def, name: def.displayName, position: def.primaryPosition, stars: inst.stars, role: hex ? role : null, side, ratings, base: def.ratings, owner, sell: sellValue(def.id, inst.stars), where }
+    const where = hex
+      ? `${side === 'offense' ? 'Offense' : 'Defense'} • ${ROLE_LABELS[role]}`
+      : owner.board[other][inst.instanceId]
+        ? `Playing ${other} • shown at ${ROLE_LABELS[role]}`
+        : `Bench • shown at ${ROLE_LABELS[role]}`
+    const mods = ratingMods(def, inst.stars, role, boost)
+    return { def, name: def.displayName, position: def.primaryPosition, stars: inst.stars, role: hex ? role : null, side, ratings, base: def.ratings, owner, sell: sellValue(def.id, inst.stars), where, mods }
   }
   const u = units.find((x) => x.uid === hover.uid)
   if (!u) return null
   const def = u.definitionId ? ATHLETE_BY_ID[u.definitionId] ?? null : null
-  return { def, name: u.displayName, position: u.position, stars: u.stars, role: u.role, side: u.team, ratings: u.ratings, base: def?.ratings ?? u.ratings, owner: null, sell: null, where: `${u.team} • ${ROLE_LABELS[u.role]}` }
+  const mods = def ? ratingMods(def, u.stars, u.role, 0) : []
+  return { def, name: u.displayName, position: u.position, stars: u.stars, role: u.role, side: u.team, ratings: u.ratings, base: def?.ratings ?? u.ratings, owner: null, sell: null, where: `${u.team} • ${ROLE_LABELS[u.role]}`, mods }
 }
 
 function useHover() {
@@ -117,16 +135,29 @@ export function AthleteTooltip({ coaches, side, units = [] }: { coaches: CoachSt
       <div className="ratings">
         {RATING_KEYS.map((k) => {
           const v = Math.round(b.ratings[k])
-          const boosted = v > Math.round(b.base[k])
+          const base = Math.round(b.base[k])
+          const cls = v > base ? ' is-boost' : v < base ? ' is-penalty' : ''
           return [
             <span key={`${k}l`}>{RATING_LABELS[k]}</span>,
-            <div key={`${k}b`} className={`ratings__bar${boosted ? ' is-boost' : ''}`}>
+            <div key={`${k}b`} className={`ratings__bar${cls}`} title={v !== base ? `Base ${base}` : undefined}>
               <div style={{ width: `${Math.min(100, v)}%` }} />
             </div>,
             <b key={`${k}v`}>{v}</b>,
           ]
         })}
       </div>
+      {b.mods.length > 0 && (
+        <div className="tooltip__mods" data-testid="rating-mods">
+          {b.mods.map((m) => {
+            const pct = Math.round(m.pct * 100)
+            return (
+              <span key={m.key} className={pct > 0 ? 'is-up' : pct < 0 ? 'is-down' : ''}>
+                {m.label} {pct > 0 ? `+${pct}` : pct}%
+              </span>
+            )
+          })}
+        </div>
+      )}
       {b.def && (
         <div className="tooltip__tags">
           {b.def.schemeTags.map((t) => {

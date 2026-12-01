@@ -979,6 +979,28 @@ button {
 .ratings__bar.is-boost > div {
   background: linear-gradient(90deg, #ffcf4a, #fff0a0);
 }
+.ratings__bar.is-penalty > div {
+  background: linear-gradient(90deg, #c2563f, #f08a6a);
+}
+.tooltip__mods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+.tooltip__mods > span {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.tooltip__mods > .is-up {
+  color: #ffd84a;
+}
+.tooltip__mods > .is-down {
+  color: #f08a6a;
+}
 .tooltip__tags {
   display: flex;
   flex-wrap: wrap;

@@ -15,6 +15,7 @@
     "test:e2e": "playwright test",
     "test:balance": "vitest run tests/integration/balance.test.ts tests/integration/passiveBalance.test.ts",
     "balance:passives": "node --experimental-strip-types --no-warnings scripts/balance-passives.ts",
+    "balance:stars": "node --experimental-strip-types --no-warnings scripts/star-balance.ts",
     "balance:economy": "node --experimental-strip-types --no-warnings scripts/economy-report.ts",
     "test:watch": "vitest",
     "art:process": "node scripts/process-sprites.mjs",
