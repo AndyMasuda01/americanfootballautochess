@@ -82,7 +82,5 @@ export function lookForAthlete(definitionId: string | null, uid: string, positio
   return (definitionId && ATHLETE_LOOKS[definitionId]) || walkOnLook(uid, position)
 }
 
+/** One uniform; franchises and their home/away kits live in `teams.ts`. */
 export type TeamColors = { primary: string; secondary: string; helmet: string; pants: string; accent: string }
-
-export const HOME_TEAM: TeamColors = { primary: '#1f5fd6', secondary: '#ffffff', helmet: '#1a3f9c', pants: '#e9edf5', accent: '#ffb830' }
-export const AWAY_TEAM: TeamColors = { primary: '#d6332b', secondary: '#fff4e0', helmet: '#f2f2f2', pants: '#2a2a33', accent: '#ffe066' }

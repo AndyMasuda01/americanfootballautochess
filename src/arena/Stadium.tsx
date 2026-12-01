@@ -3,7 +3,9 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { FIELD_WIDTH } from '../sim/field.ts'
 
-const CROWD_COLORS = ['#1f5fd6', '#ffffff', '#d6332b', '#ffb830', '#1a3f9c', '#f2f2f2', '#2a2a33', '#ff7a59']
+const NEUTRAL_FANS = ['#ffb830', '#f2f2f2', '#2a2a33', '#ff7a59', '#8a8fa0']
+const HOME_SHARE = 0.55
+const AWAY_SHARE = 0.35
 
 type StandSpec = { x: number; z: number; len: number; rotY: number; rows: number }
 
@@ -38,15 +40,16 @@ const crowdFragment = /* glsl */ `
   }
 `
 
-function Crowd({ density, excite }: { density: number; excite: React.MutableRefObject<number> }) {
+type CrowdProps = { density: number; excite: React.MutableRefObject<number>; homeFans: string[]; awayFans: string[] }
+
+function Crowd({ density, excite, homeFans, awayFans }: CrowdProps) {
   const mesh = useRef<THREE.InstancedMesh>(null)
-  const { count, matrices, colors, seeds } = useMemo(() => {
+  const { count, matrices, colors, picks, seeds } = useMemo(() => {
     const mats: THREE.Matrix4[] = []
-    const cols: number[] = []
+    const pks: number[] = []
     const sds: number[] = []
     const m = new THREE.Matrix4()
     const q = new THREE.Quaternion()
-    const color = new THREE.Color()
     let seed = 1
     const rnd = () => {
       seed = (seed * 16807) % 2147483647
@@ -64,13 +67,12 @@ function Crowd({ density, excite }: { density: number; excite: React.MutableRefO
           q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.rotY)
           m.compose(new THREE.Vector3(s.x + local.x, local.y, s.z + local.z), q, new THREE.Vector3(1, 1, 1))
           mats.push(m.clone())
-          color.set(CROWD_COLORS[Math.floor(rnd() * CROWD_COLORS.length)]!)
-          cols.push(color.r, color.g, color.b)
+          pks.push(rnd())
           sds.push(rnd())
         }
       }
     }
-    return { count: mats.length, matrices: mats, colors: new Float32Array(cols), seeds: new Float32Array(sds) }
+    return { count: mats.length, matrices: mats, colors: new Float32Array(mats.length * 3), picks: new Float32Array(pks), seeds: new Float32Array(sds) }
   }, [density])
 
   const geometry = useMemo(() => {
@@ -90,6 +92,18 @@ function Crowd({ density, excite }: { density: number; excite: React.MutableRefO
     matrices.forEach((m, i) => im.setMatrixAt(i, m))
     im.instanceMatrix.needsUpdate = true
   }, [matrices])
+
+  // Recolor in place when the matchup changes; positions and seeds stay put.
+  useEffect(() => {
+    const color = new THREE.Color()
+    picks.forEach((p, i) => {
+      const [set, u] = p < HOME_SHARE ? [homeFans, p / HOME_SHARE] : p < HOME_SHARE + AWAY_SHARE ? [awayFans, (p - HOME_SHARE) / AWAY_SHARE] : [NEUTRAL_FANS, (p - HOME_SHARE - AWAY_SHARE) / (1 - HOME_SHARE - AWAY_SHARE)]
+      color.set(set[Math.min(set.length - 1, Math.floor(u * set.length))]!)
+      colors.set([color.r, color.g, color.b], i * 3)
+    })
+    const attr = geometry.getAttribute('aColor') as THREE.InstancedBufferAttribute
+    attr.needsUpdate = true
+  }, [picks, colors, geometry, homeFans, awayFans])
 
   useFrame((_, dt) => {
     material.uniforms.uTime!.value += dt
@@ -160,7 +174,7 @@ function LightTowers({ excite }: { excite: React.MutableRefObject<number> }) {
   )
 }
 
-export type ScoreboardData = { home: string; away: string; homeScore: number; awayScore: number; down: string; clock: string }
+export type ScoreboardData = { home: string; away: string; homeColor: string; awayColor: string; homeScore: number; awayScore: number; down: string; clock: string }
 
 function Scoreboard({ data }: { data: ScoreboardData }) {
   const { texture, canvas } = useMemo(() => {
@@ -180,9 +194,9 @@ function Scoreboard({ data }: { data: ScoreboardData }) {
     ctx.strokeRect(6, 6, 500, 244)
     ctx.textAlign = 'center'
     ctx.font = '800 34px "Trebuchet MS", sans-serif'
-    ctx.fillStyle = '#7fb2ff'
+    ctx.fillStyle = data.homeColor
     ctx.fillText(data.home.slice(0, 12), 130, 60)
-    ctx.fillStyle = '#ff8a80'
+    ctx.fillStyle = data.awayColor
     ctx.fillText(data.away.slice(0, 12), 382, 60)
     ctx.font = '900 96px "Arial Black", sans-serif'
     ctx.fillStyle = '#ffffff'
@@ -209,11 +223,13 @@ function Scoreboard({ data }: { data: ScoreboardData }) {
   )
 }
 
-export function Stadium({ crowdDensity, excite, scoreboard }: { crowdDensity: number; excite: React.MutableRefObject<number>; scoreboard: ScoreboardData }) {
+type StadiumProps = { crowdDensity: number; excite: React.MutableRefObject<number>; scoreboard: ScoreboardData; homeFans: string[]; awayFans?: string[] }
+
+export function Stadium({ crowdDensity, excite, scoreboard, homeFans, awayFans = NEUTRAL_FANS }: StadiumProps) {
   return (
     <group>
       <Stands />
-      {crowdDensity > 0 && <Crowd density={crowdDensity} excite={excite} />}
+      {crowdDensity > 0 && <Crowd density={crowdDensity} excite={excite} homeFans={homeFans} awayFans={awayFans} />}
       <LightTowers excite={excite} />
       <Scoreboard data={scoreboard} />
     </group>

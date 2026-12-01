@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { seriesPointsThrough, type CombatState } from '../app/matchController.ts'
 import { playSound, setCrowdLevel } from '../audio/sfx.ts'
-import { AWAY_TEAM, HOME_TEAM } from '../data/athleteLooks.ts'
+import type { TeamColors } from '../data/athleteLooks.ts'
 import { RULES } from '../data/rules.fixture.ts'
 import type { FieldUnit, PlayResolution } from '../sim/types.ts'
 import { optionsForUnit } from './athlete/actorFactory.ts'
@@ -54,6 +54,7 @@ export type CombatInfo = {
 export type DirectorProps = {
   combat: CombatState
   humanName: string
+  kits: { you: TeamColors; opp: TeamColors }
   speed: number
   paused: boolean
   replays: boolean
@@ -118,8 +119,8 @@ export function CombatDirector(props: DirectorProps) {
   const { combat } = props
   const series = combat.step === 'human-offense' ? combat.humanSeries : combat.opponentSeries
   const humanOnOffense = combat.step === 'human-offense'
-  const offenseTeam = humanOnOffense ? HOME_TEAM : AWAY_TEAM
-  const defenseTeam = humanOnOffense ? AWAY_TEAM : HOME_TEAM
+  const offenseTeam = humanOnOffense ? props.kits.you : props.kits.opp
+  const defenseTeam = humanOnOffense ? props.kits.opp : props.kits.you
   const rate = humanOnOffense ? 1 : RULES.presentation.opponentSeriesRate
   // The parent keys this component per series, so play index always starts at 0.
   const [playIndex, setPlayIndex] = useState(0)

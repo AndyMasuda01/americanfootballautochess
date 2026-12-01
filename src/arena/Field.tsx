@@ -7,7 +7,7 @@ import { fieldToWorld } from './coords.ts'
 const PX_PER_YARD = 18
 const LEN = 120
 
-function drawField(homeName: string, awayName: string): HTMLCanvasElement {
+function drawField(homeName: string, awayName: string, homeColor: string, awayColor: string): HTMLCanvasElement {
   const w = LEN * PX_PER_YARD
   const h = Math.round(FIELD_WIDTH * PX_PER_YARD)
   const c = document.createElement('canvas')
@@ -36,8 +36,8 @@ function drawField(homeName: string, awayName: string): HTMLCanvasElement {
     ctx.fillText(label, 0, 0)
     ctx.restore()
   }
-  ez(0, '#1d4fb8', homeName, false)
-  ez(110 * PX_PER_YARD, '#b8261f', awayName, true)
+  ez(0, homeColor, homeName, false)
+  ez(110 * PX_PER_YARD, awayColor, awayName, true)
 
   ctx.strokeStyle = '#ffffff'
   ctx.fillStyle = '#ffffff'
@@ -92,13 +92,15 @@ function drawField(homeName: string, awayName: string): HTMLCanvasElement {
   return c
 }
 
-export function Field({ homeName = 'HOME', awayName = 'AWAY' }: { homeName?: string; awayName?: string }) {
+type FieldProps = { homeName?: string; awayName?: string; homeColor?: string; awayColor?: string }
+
+export function Field({ homeName = 'HOME', awayName = 'AWAY', homeColor = '#1d4fb8', awayColor = '#b8261f' }: FieldProps) {
   const texture = useMemo(() => {
-    const t = new THREE.CanvasTexture(drawField(homeName, awayName))
+    const t = new THREE.CanvasTexture(drawField(homeName, awayName, homeColor, awayColor))
     t.colorSpace = THREE.SRGBColorSpace
     t.anisotropy = 8
     return t
-  }, [homeName, awayName])
+  }, [homeName, awayName, homeColor, awayColor])
   // Field center (yard 50 of play) is world x = 0; texture spans -10..110 in play yards.
   const [cx] = fieldToWorld(50, 0)
   return (

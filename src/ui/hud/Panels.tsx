@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { playSound } from '../../audio/sfx.ts'
 import { PASSIVE_PICK_MS, type CombatLogEntry, type MatchControllerState } from '../../app/matchController.ts'
 import type { MatchAction } from '../../app/matchReducer.ts'
 import { updateSettings, useSettings, type PlaybackSpeed } from '../../app/settings.ts'
 import type { CombatInfo } from '../../arena/CombatDirector.tsx'
 import { RULES } from '../../data/rules.fixture.ts'
+import { HUMAN_TEAM, teamFor, type Team } from '../../data/teams.ts'
 import { placedCount } from '../../sim/formation.ts'
 import { boardCap, offeringForRound, passiveTotals, quarterLabel } from '../../sim/passives.ts'
 import { schemeStatuses } from '../../sim/schemes.ts'
@@ -86,6 +87,10 @@ export function TopBar({ state, dispatch, paused }: { state: MatchControllerStat
   )
 }
 
+function teamStyle(team: Team): CSSProperties {
+  return { ['--team' as string]: team.ui }
+}
+
 export function PlayerList({ state, opponentId }: { state: MatchControllerState; opponentId: string | null }) {
   const scouting = useUi((s) => s.scoutingId)
   const coaches = [...state.match.coaches].sort((a, b) => Number(a.eliminated) - Number(b.eliminated) || b.hp - a.hp)
@@ -112,7 +117,9 @@ export function PlayerList({ state, opponentId }: { state: MatchControllerState;
             aria-disabled={state.phase !== 'prep'}
             onClick={() => state.phase === 'prep' && setUi({ scoutingId: me || scouting === c.id ? null : c.id })}
           >
-            <span className="player__avatar">{c.displayName.slice(0, 2).toUpperCase()}</span>
+            <span className="player__avatar" style={teamStyle(teamFor(c.id, state.humanId))}>
+              {c.displayName.replace(/^Coach\s+/, '').slice(0, 2).toUpperCase()}
+            </span>
             <span>
               <div className="player__name">
                 {c.displayName}
@@ -180,19 +187,23 @@ export function Synergies({ coach, side }: { coach: CoachState; side: Side }) {
 
 const SPEEDS: PlaybackSpeed[] = [1, 2, 4]
 
-export function CombatHud({ info, score, dispatch }: { info: CombatInfo | null; score: { you: number; opp: number } | null; dispatch: (a: MatchAction) => void }) {
+type CombatHudProps = { info: CombatInfo | null; score: { you: number; opp: number } | null; opponentTeam: Team | null; dispatch: (a: MatchAction) => void }
+
+export function CombatHud({ info, score, opponentTeam, dispatch }: CombatHudProps) {
   const settings = useSettings()
-  if (!info || !score) return null
+  if (!info || !score || !opponentTeam) return null
   const humanOff = info.step === 'human-offense'
   const offenseScore = humanOff ? score.you : score.opp
   const defenseScore = humanOff ? score.opp : score.you
+  const offenseColor = teamStyle(humanOff ? HUMAN_TEAM : opponentTeam)
+  const defenseColor = teamStyle(humanOff ? opponentTeam : HUMAN_TEAM)
   const ord = ['', '1st', '2nd', '3rd', '4th'][info.down] ?? `${info.down}th`
   const ballOn = info.ballOn <= 50 ? `OWN ${Math.round(info.ballOn)}` : `OPP ${Math.round(100 - info.ballOn)}`
   return (
     <>
       {info.replay && <div className="letterbox" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} />}
       <div className="scorebug panel" data-testid="scorebug">
-        <div className={`scorebug__team ${humanOff ? 'is-home' : 'is-away'}`}>
+        <div className="scorebug__team" style={offenseColor}>
           <span>{info.offenseName}</span>
           <span className="scorebug__score" data-testid="score-offense">
             {offenseScore}
@@ -206,7 +217,7 @@ export function CombatHud({ info, score, dispatch }: { info: CombatInfo | null; 
             {ballOn} • Play {info.playIndex + 1}/{info.playCount}
           </div>
         </div>
-        <div className={`scorebug__team ${humanOff ? 'is-away' : 'is-home'}`}>
+        <div className="scorebug__team" style={defenseColor}>
           <span className="scorebug__score" data-testid="score-defense">
             {defenseScore}
           </span>

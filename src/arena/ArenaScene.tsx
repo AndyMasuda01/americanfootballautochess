@@ -6,7 +6,7 @@ import * as THREE from 'three'
 import type { MatchControllerState } from '../app/matchController.ts'
 import type { MatchAction } from '../app/matchReducer.ts'
 import { initialQuality, QUALITY_PRESETS, useSettings, type QualityLevel } from '../app/settings.ts'
-import { AWAY_TEAM, HOME_TEAM } from '../data/athleteLooks.ts'
+import { HUMAN_TEAM, matchupKits, teamFor } from '../data/teams.ts'
 import type { Hex, Side } from '../sim/types.ts'
 import { useUi } from '../ui/uiStore.ts'
 import { makeCameraIntent, CameraRig, type CameraIntent } from './CameraRig.tsx'
@@ -42,6 +42,7 @@ declare global {
 }
 
 const QUALITY_ORDER: QualityLevel[] = ['low', 'medium', 'high']
+const LEAGUE_END = { name: 'GFL', color: HUMAN_TEAM.endZone }
 
 /** Projects board positions to client pixels so e2e tests can drag athletes onto exact hexes. */
 function TestHooks() {
@@ -109,11 +110,11 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
   )
 
   const combat = state.phase === 'combat' ? state.combat : null
-  const names = combat
-    ? combat.step === 'human-offense'
-      ? [human.displayName, combat.opponentName]
-      : [combat.opponentName, human.displayName]
-    : ['GFL', 'GFL']
+  const oppTeam = combat ? teamFor(combat.opponentId, human.id) : null
+  const kits = oppTeam ? matchupKits(HUMAN_TEAM, oppTeam) : null
+  const humanEnd = { name: human.displayName, color: HUMAN_TEAM.endZone }
+  const oppEnd = combat && oppTeam ? { name: combat.opponentName, color: oppTeam.endZone } : null
+  const [ownEnd, goalEnd] = oppEnd ? (combat!.step === 'human-offense' ? [humanEnd, oppEnd] : [oppEnd, humanEnd]) : [LEAGUE_END, LEAGUE_END]
 
   return (
     <Canvas
@@ -137,8 +138,8 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
         }}
       />
 
-      <Field homeName={names[0]!} awayName={names[1]!} />
-      <Stadium crowdDensity={preset.crowdDensity} excite={excite} scoreboard={scoreboard} />
+      <Field homeName={ownEnd.name} homeColor={ownEnd.color} awayName={goalEnd.name} awayColor={goalEnd.color} />
+      <Stadium crowdDensity={preset.crowdDensity} excite={excite} scoreboard={scoreboard} homeFans={HUMAN_TEAM.fans} awayFans={oppTeam?.fans} />
       <CameraRig intent={camera} bus={bus} />
 
       {state.phase !== 'combat' && <PrepCamera intent={camera} />}
@@ -149,16 +150,17 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
           side={side}
           selectedId={boardCoach === human ? state.selectedId : null}
           actions={actions}
-          team={boardCoach === human ? HOME_TEAM : AWAY_TEAM}
+          team={teamFor(boardCoach.id, human.id).home}
           outlines={preset.outlines}
           readOnly={boardCoach !== human}
         />
       )}
-      {combat && (
+      {combat && kits && (
         <CombatDirector
           key={`${state.match.round}-${combat.step}`}
           combat={combat}
           humanName={human.displayName}
+          kits={kits}
           speed={settings.speed}
           paused={paused}
           replays={settings.replays}

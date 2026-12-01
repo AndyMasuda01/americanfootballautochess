@@ -529,7 +529,7 @@ button {
   place-items: center;
   font-weight: 900;
   font-size: 0.85rem;
-  background: linear-gradient(160deg, #545bd1, #232766);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--team, #545bd1) 80%, white), color-mix(in srgb, var(--team, #545bd1) 70%, black));
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.25);
 }
 .player__name {
@@ -1215,12 +1215,8 @@ button {
   align-items: center;
   gap: 0.6rem;
   padding: 0.45rem 0.9rem;
-}
-.scorebug__team.is-home {
-  background: linear-gradient(90deg, #1d4fb8, #2a66e0);
-}
-.scorebug__team.is-away {
-  background: linear-gradient(90deg, #c22e28, #e0483c);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--team) 80%, black), var(--team));
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 .scorebug__score {
   font-family: var(--font-display);
