@@ -61,6 +61,9 @@ export function beatFor(a: ActionEvent, reducedMotion = false): Beat {
     case 'block_loss':
       Object.assign(base, { sound: 'hit', vfx: ['dust'], crowd: 0.3 })
       break
+    case 'engage':
+      Object.assign(base, { vfx: ['dust'], crowd: 0.35 })
+      break
     case 'pressure':
       Object.assign(base, { crowd: 0.55, camera: 'qb' })
       break

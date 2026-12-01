@@ -4,9 +4,13 @@ import type { ClipName } from './clips.ts'
 export type PlayPhaseName = 'prep' | 'presnap' | 'live' | 'whistle' | 'celebrate'
 
 /** A one-shot clip window tied to an action event (times are seconds after the snap). */
-export type ActionWindow = { clip: ClipName; start: number; end: number; eventT: number; hold: boolean }
+export type ActionWindow = { clip: ClipName; start: number; end: number; eventT: number; hold: boolean; loop: boolean }
 
-const ONE_SHOT: Partial<Record<ActionEvent['kind'], { actor: number; clip: ClipName; lead: number; tail: number; hold?: boolean }[]>> = {
+const ONE_SHOT: Partial<Record<ActionEvent['kind'], { actor: number; clip: ClipName; lead: number; tail: number; hold?: boolean; loop?: boolean }[]>> = {
+  engage: [
+    { actor: 0, clip: 'block', lead: 0, tail: 0.9, loop: true },
+    { actor: 1, clip: 'rush', lead: 0, tail: 0.9, loop: true },
+  ],
   throw: [{ actor: 0, clip: 'throw', lead: 0.25, tail: 0.45 }],
   catch: [{ actor: 0, clip: 'catch', lead: 0.25, tail: 0.3 }],
   int: [{ actor: 0, clip: 'catch', lead: 0.25, tail: 0.3 }],
@@ -38,7 +42,7 @@ export function buildActionIndex(play: Pick<PlayResolution, 'actions'>): Map<str
       const uid = a.actors[s.actor]
       if (!uid) continue
       const list = index.get(uid) ?? []
-      list.push({ clip: s.clip, start: a.t - s.lead, end: a.t + s.tail, eventT: a.t - s.lead, hold: !!s.hold })
+      list.push({ clip: s.clip, start: a.t - s.lead, end: a.t + s.tail, eventT: a.t - s.lead, hold: !!s.hold, loop: !!s.loop })
       index.set(uid, list)
     }
   }
@@ -88,7 +92,7 @@ export function desiredAnim(i: AnimInput): AnimOutput {
     return { clip: 'idle', timeScale: 1, oneShotTime: null }
   }
   const w = activeWindow(i.windows, i.t)
-  if (w) return { clip: w.clip, timeScale: 1, oneShotTime: i.t - w.eventT }
+  if (w) return { clip: w.clip, timeScale: 1, oneShotTime: w.loop ? null : i.t - w.eventT }
   if (i.engaged) return { clip: i.unit.team === 'offense' ? 'block' : 'rush', timeScale: 1, oneShotTime: null }
   return locomotion(i)
 }

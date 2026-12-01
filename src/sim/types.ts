@@ -212,6 +212,8 @@ export type ActionKind =
   | 'dive'
   | 'block_win'
   | 'block_loss'
+  /** Actors: [blocker, defender]. A block away from the line (downfield stalk, blitz pickup, chip). */
+  | 'engage'
   | 'pressure'
   | 'sack'
   | 'tackle'

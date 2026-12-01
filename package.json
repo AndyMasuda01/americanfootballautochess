@@ -17,6 +17,7 @@
     "balance:passives": "node --experimental-strip-types --no-warnings scripts/balance-passives.ts",
     "balance:stars": "node --experimental-strip-types --no-warnings scripts/star-balance.ts",
     "balance:economy": "node --experimental-strip-types --no-warnings scripts/economy-report.ts",
+    "balance:roles": "node --experimental-strip-types --no-warnings scripts/role-impact.ts",
     "test:watch": "vitest",
     "art:process": "node scripts/process-sprites.mjs",
     "audio:crowd": "node --experimental-strip-types --no-warnings scripts/process-crowd-audio.ts",
