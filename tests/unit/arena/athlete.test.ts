@@ -25,7 +25,7 @@ describe('chibi clips', () => {
 
   it('locomotion and idle loops; one-shots do not', () => {
     for (const n of ['idle', 'jog', 'run', 'sprint', 'backpedal', 'celebrate'] as const) expect(LOOPING[n]).toBe(true)
-    for (const n of ['throw', 'catch', 'tackle', 'fall', 'kick', 'spike', 'juke'] as const) expect(LOOPING[n]).toBe(false)
+    for (const n of ['throw', 'catch', 'tackle', 'fall', 'kick', 'spike', 'juke', 'spin'] as const) expect(LOOPING[n]).toBe(false)
   })
 })
 
@@ -93,5 +93,15 @@ describe('animator state machine', () => {
   it('field goals: the kicker plays the kick clip', () => {
     const idx = buildActionIndex({ actions: [ev('kick', 1, ['k'])] })
     expect(desiredAnim(base({ t: 1, windows: idx.get('k') })).clip).toBe('kick')
+  })
+
+  it('some jukes present as a spin clip, and the choice is stable across rebuilds', () => {
+    const jukes = Array.from({ length: 40 }, (_, i) => ev('juke', 1 + i * 0.17, [`rb_${i}`, `lb_${i}`]))
+    const idx = buildActionIndex({ actions: jukes })
+    const clips = jukes.map((a) => idx.get(a.actors[0]!)![0]!.clip)
+    expect(clips.some((c) => c === 'spin')).toBe(true)
+    expect(clips.some((c) => c === 'juke')).toBe(true)
+    expect(clips.filter((c) => c === 'spin').length).toBeLessThan(jukes.length / 2)
+    expect(buildActionIndex({ actions: jukes }).get(jukes[0]!.actors[0]!)![0]!.clip).toBe(clips[0])
   })
 })
