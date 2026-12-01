@@ -389,7 +389,7 @@ function runCarrier(
         const pMake = clamp(0.55 + 0.5 * (skill - elusive) - 0.2 * (Math.max(0, near.extra) / DIVE_EXTRA), 0.2, 0.65)
         remaining.splice(remaining.indexOf(c), 1)
         const made = rng() < pMake
-        const attempt = { t: near.t, defender: d, at, made, trail: c.trail, launch, hit }
+        const attempt: CarrierResult['dives'][number] = { t: near.t, defender: d, at, made, trail: c.trail, launch, hit }
         dives.push(attempt)
         if (made) {
           tackler = d
@@ -429,7 +429,7 @@ function runCarrier(
       const away: 1 | -1 = chaseFrom.y > contactAt.y ? -1 : 1
       const cutSense: 1 | -1 = spin ? spinDodge(round3(best.t), 0.5, actors) : ((away * direction) as 1 | -1)
       const fieldCut = (cutSense * direction) as 1 | -1
-      const juke = { t: best.t, defender: d, at: contactAt, trail: best.c.trail, cut: cutSense }
+      const juke: CarrierResult['jukes'][number] = { t: best.t, defender: d, at: contactAt, trail: best.c.trail, cut: cutSense }
       jukes.push(juke)
       laneY = clamp(contactAt.y + fieldCut * (2 + rng() * 2.5), 2.5, FIELD_WIDTH - 2.5)
       const cut = clampToField(contactAt.x + direction * 1.5, laneY)
