@@ -1,0 +1,267 @@
+import { useEffect, useState } from 'react'
+import type { CombatLogEntry, MatchControllerState } from '../../app/matchController.ts'
+import type { MatchAction } from '../../app/matchReducer.ts'
+import { updateSettings, useSettings, type PlaybackSpeed } from '../../app/settings.ts'
+import type { CombatInfo } from '../../arena/CombatDirector.tsx'
+import { RULES } from '../../data/rules.fixture.ts'
+import { placedCount } from '../../sim/formation.ts'
+import { boardSizeForLevel } from '../../sim/leveling.ts'
+import { schemeStatuses } from '../../sim/schemes.ts'
+import type { CoachState, SchemeBreakpointBonus, Side } from '../../sim/types.ts'
+import { setUi, useUi } from '../uiStore.ts'
+
+function Timer({ endsAt, paused }: { endsAt: number | null; paused: boolean }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(id)
+  }, [])
+  if (endsAt === null) return null
+  const left = Math.max(0, endsAt - now)
+  const secs = Math.ceil(left / 1000)
+  const frac = left / RULES.prepTimerMs
+  const C = 2 * Math.PI * 18
+  return (
+    <div className={`timer${secs <= 10 ? ' is-low' : ''}`} data-testid="prep-timer" title={paused ? 'Paused' : 'Auto-ready at zero'}>
+      <svg width={44} height={44}>
+        <circle cx={22} cy={22} r={18} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth={4} />
+        <circle cx={22} cy={22} r={18} fill="none" stroke={secs <= 10 ? '#ff5a6a' : '#ffcf4a'} strokeWidth={4} strokeDasharray={`${C * frac} ${C}`} strokeLinecap="round" />
+      </svg>
+      <span className="timer__text">{paused ? '❚❚' : secs}</span>
+    </div>
+  )
+}
+
+export function TopBar({ state, dispatch, paused }: { state: MatchControllerState; dispatch: (a: MatchAction) => void; paused: boolean }) {
+  const human = state.match.coaches.find((c) => c.id === state.humanId)!
+  const cap = boardSizeForLevel(human.level)
+  const side = state.placementSide
+  const tab = (s: Side, label: string) => (
+    <button className={side === s ? 'is-on' : ''} data-testid={`side-${s}`} onClick={() => dispatch({ type: 'setSide', side: s })}>
+      {label}
+      <span className="sidetabs__count">
+        {placedCount(human.board, s)}/{cap}
+      </span>
+    </button>
+  )
+  return (
+    <div className="topbar panel">
+      <div>
+        <div className="topbar__round" data-testid="round">
+          Round {state.match.round}
+        </div>
+        <div className="topbar__phase">Prep • {state.match.coaches.filter((c) => !c.eliminated).length} alive</div>
+      </div>
+      <Timer endsAt={state.prepEndsAt} paused={paused} />
+      <div className="sidetabs" title="Tab to switch">
+        {tab('offense', 'Offense')}
+        {tab('defense', 'Defense')}
+      </div>
+      <button className="btn btn--gold" data-testid="ready" onClick={() => dispatch({ type: 'ready' })}>
+        Ready<span className="kbd">Space</span>
+      </button>
+      <button className="btn btn--ghost btn--small" data-testid="pause" title="Esc" onClick={() => setUi({ paused: true })}>
+        ❚❚
+      </button>
+    </div>
+  )
+}
+
+export function PlayerList({ state, opponentId }: { state: MatchControllerState; opponentId: string | null }) {
+  const scouting = useUi((s) => s.scoutingId)
+  const coaches = [...state.match.coaches].sort((a, b) => Number(a.eliminated) - Number(b.eliminated) || b.hp - a.hp)
+  const pairedWith = (id: string) => {
+    const p = state.match.pairings.find((x) => x.aId === id || x.bId === id)
+    if (!p) return null
+    return p.aId === id ? p.bId : p.aId
+  }
+  const humanOpp = opponentId ?? pairedWith(state.humanId)
+  return (
+    <div className="players panel" data-testid="player-list">
+      <div className="players__title">
+        <span>Lobby</span>
+        <span>{state.phase === 'prep' ? 'click to scout' : ''}</span>
+      </div>
+      {coaches.map((c) => {
+        const me = c.id === state.humanId
+        const cls = ['player', me && 'is-me', c.id === humanOpp && 'is-opp', scouting === c.id && 'is-scouting', c.eliminated && 'is-out'].filter(Boolean).join(' ')
+        return (
+          <button
+            key={c.id}
+            className={cls}
+            data-testid={`player-${c.id}`}
+            disabled={state.phase !== 'prep'}
+            onClick={() => setUi({ scoutingId: me || scouting === c.id ? null : c.id })}
+          >
+            <span className="player__avatar">{c.displayName.slice(0, 2).toUpperCase()}</span>
+            <span>
+              <div className="player__name">
+                {c.displayName}
+                {c.id === humanOpp && !me ? ' ⚔' : ''}
+              </div>
+              <div className="player__meta">
+                Lv {c.level}
+                {c.streak >= 2 ? ` • 🔥${c.streak}` : c.streak <= -2 ? ` • ❄${-c.streak}` : ''}
+              </div>
+              <div className={`hpbar${c.hp <= 8 ? ' is-low' : ''}`}>
+                <div style={{ width: `${(Math.max(0, c.hp) / RULES.hpStarting) * 100}%` }} />
+              </div>
+            </span>
+            <span className="player__hp">{Math.max(0, c.hp)}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function bonusText(b: SchemeBreakpointBonus | undefined): string {
+  if (!b) return ''
+  return Object.entries(b)
+    .map(([k, v]) => (typeof v === 'number' && Math.abs(v) < 1 ? `${k} +${Math.round(v * 100)}%` : `${k} +${v}`))
+    .join(', ')
+}
+
+export function Synergies({ coach, side }: { coach: CoachState; side: Side }) {
+  const statuses = schemeStatuses(coach.board, side).sort((a, b) => Number(b.activeBreakpoint !== null) - Number(a.activeBreakpoint !== null) || b.count - a.count)
+  return (
+    <div className="synergies panel" data-testid="synergies">
+      <div className="players__title">
+        <span>{side} schemes</span>
+      </div>
+      {statuses.map((s) => (
+        <div key={s.scheme.id} className={`syn${s.activeBreakpoint !== null ? ' is-active' : s.count > 0 ? ' is-some' : ''}`}>
+          <span className="syn__badge">{s.count}</span>
+          <span>
+            <div className="syn__name">{s.scheme.name}</div>
+            <div className="syn__pips">
+              {s.scheme.breakpoints.map((bp, i) => (
+                <span key={bp.count}>
+                  {i > 0 ? ' › ' : ''}
+                  {s.count >= bp.count ? <b>{bp.count}</b> : bp.count}
+                </span>
+              ))}
+            </div>
+          </span>
+          <div className="syn__tip panel">
+            <b>{s.scheme.name}</b>
+            <div style={{ color: 'var(--ink-muted)', margin: '0.2rem 0' }}>{s.scheme.description}</div>
+            {s.scheme.breakpoints.map((bp) => (
+              <div key={bp.count} style={{ color: s.count >= bp.count ? 'var(--gold)' : undefined }}>
+                ({bp.count}) {bonusText(bp.bonus)}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const SPEEDS: PlaybackSpeed[] = [1, 2, 4]
+
+export function CombatHud({ info, dispatch }: { info: CombatInfo | null; dispatch: (a: MatchAction) => void }) {
+  const settings = useSettings()
+  if (!info) return null
+  const humanOff = info.step === 'human-offense'
+  const ord = ['', '1st', '2nd', '3rd', '4th'][info.down] ?? `${info.down}th`
+  const ballOn = info.ballOn <= 50 ? `OWN ${Math.round(info.ballOn)}` : `OPP ${Math.round(100 - info.ballOn)}`
+  return (
+    <>
+      {info.replay && <div className="letterbox" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} />}
+      <div className="scorebug panel" data-testid="scorebug">
+        <div className={`scorebug__team ${humanOff ? 'is-home' : 'is-away'}`}>
+          <span>{info.offenseName}</span>
+          <span className="scorebug__score">{info.points.offense}</span>
+        </div>
+        <div className="scorebug__mid">
+          <div className="scorebug__down">
+            {ord} &amp; {info.toGo >= 100 - info.ballOn ? 'Goal' : Math.max(1, Math.round(info.toGo))}
+          </div>
+          <div className="scorebug__ball">
+            {ballOn} • Play {info.playIndex + 1}/{info.playCount}
+          </div>
+        </div>
+        <div className={`scorebug__team ${humanOff ? 'is-away' : 'is-home'}`}>
+          <span className="scorebug__score">{info.points.defense}</span>
+          <span>{info.defenseName}</span>
+        </div>
+      </div>
+      {info.replay && <div className="replay-tag">⟲ REPLAY</div>}
+      <div className="series-banner" key={info.step}>
+        {humanOff ? 'YOUR OFFENSE' : 'YOUR DEFENSE'}
+        <small>{humanOff ? `vs ${info.defenseName}` : `vs ${info.offenseName}`}</small>
+      </div>
+      {info.result && (
+        <div className="caption panel" key={`${info.step}-${info.playIndex}`} data-testid="play-caption">
+          <div className="caption__result">{info.result}</div>
+          {info.why && <div className="caption__why">{info.why}</div>}
+        </div>
+      )}
+      <div className="speedbar panel">
+        {SPEEDS.map((s) => (
+          <button key={s} className={`btn btn--small${settings.speed === s ? ' is-on' : ' btn--ghost'}`} data-testid={`speed-${s}`} onClick={() => updateSettings({ speed: s })}>
+            {s}x
+          </button>
+        ))}
+        <button className="btn btn--small btn--ghost" data-testid="skip-combat" onClick={() => dispatch({ type: 'skipCombat' })}>
+          Skip ⏭
+        </button>
+      </div>
+    </>
+  )
+}
+
+export function CombatLog({ log }: { log: CombatLogEntry[] }) {
+  const [open, setOpen] = useState(false)
+  if (!log.length) return null
+  if (!open)
+    return (
+      <button className="btn btn--small btn--ghost" style={{ position: 'absolute', right: 12, bottom: 12 }} onClick={() => setOpen(true)} data-testid="open-log">
+        📜 Log ({log.length})
+      </button>
+    )
+  return (
+    <div className="log panel" data-testid="combat-log">
+      <div className="players__title">
+        <span>Combat log</span>
+        <button className="btn btn--small btn--ghost" onClick={() => setOpen(false)}>
+          ✕
+        </button>
+      </div>
+      {log.map((e, i) => (
+        <div key={i} className={`log__entry is-${e.kind}`}>
+          <b>R{e.round}</b> {e.text}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const TIPS: { round: number; text: string }[] = [
+  { round: 1, text: '<b>Buy</b> an athlete, then <b>drag</b> it from the bench onto a hex. Hexes are color-coded by role: put receivers on WIDE, linemen on LINE.' },
+  { round: 2, text: 'Every athlete plays <b>both ways</b>. Switch to <b>Defense</b> (Tab) and place someone there too: empty spots are filled by weak walk-ons.' },
+  { round: 3, text: 'Three copies merge into a <b>★★</b> athlete. Cards glowing gold will upgrade when bought.' },
+  { round: 4, text: 'Pick your <b>play calls</b> (bottom left). Each diagram is drawn from your real lineup; the counters line says what it beats.' },
+  { round: 5, text: '<b>Buy XP</b> (F) to field more athletes and see rarer tiers in the shop. Hover the odds strip for the full table.' },
+  { round: 6, text: 'Click a coach in the lobby list to <b>scout</b> their board before you lock in your calls.' },
+  { round: 8, text: 'Holding 10/20/30+ gold earns <b>interest</b>. Win or lose streaks pay bonus gold.' },
+]
+
+export function TipCard({ round }: { round: number }) {
+  const settings = useSettings()
+  const [dismissed, setDismissed] = useState<number | null>(null)
+  const tip = TIPS.find((t) => t.round === round)
+  if (!settings.showTips || !tip || dismissed === round) return null
+  return (
+    <div className="tip panel" data-testid="tip">
+      <div dangerouslySetInnerHTML={{ __html: tip.text }} />
+      <button className="btn btn--small btn--ghost" onClick={() => setDismissed(round)}>
+        Got it
+      </button>
+      <button className="btn btn--small btn--ghost" style={{ marginLeft: 6 }} onClick={() => updateSettings({ showTips: false })}>
+        Hide tips
+      </button>
+    </div>
+  )
+}

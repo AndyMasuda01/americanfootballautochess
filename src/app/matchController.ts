@@ -1,0 +1,421 @@
+import { initMatch, runAiPrep } from '../ai/headlessMatch.ts'
+import { RULES } from '../data/rules.fixture.ts'
+import { placeOnHex, removeFromSide } from '../sim/formation.ts'
+import { buyXp as buyXpOp } from '../sim/leveling.ts'
+import {
+  applyMatchupToCoaches,
+  coachForPairing,
+  matchupSeed,
+  pickWinner,
+  resolveMatchup,
+  startRound,
+  type MatchupOutcome,
+} from '../sim/match.ts'
+import type { MergeEvent } from '../sim/merge.ts'
+import { buyOffer, initShop, refreshShopForRound, rerollShop, roundIncome, sellInstance, toggleShopLock, type IncomeBreakdown } from '../sim/shop.ts'
+import type { CoachState, Hex, MatchState, MatchupResult, Pairing, SchemeTag, SeriesResult, ShopState, Side } from '../sim/types.ts'
+
+export type TestFlags = {
+  shortMatch?: boolean
+  startHp?: number
+  coaches?: number
+  startGold?: number
+  seed?: number
+}
+
+export type UiPhase = 'prep' | 'combat' | 'roundSummary' | 'finished'
+
+export type CombatStep = 'human-offense' | 'opponent-offense'
+
+export type CombatState = {
+  pairing: Pairing
+  opponentId: string
+  opponentName: string
+  humanIsA: boolean
+  /** The human's offensive series and the opponent's offensive series. */
+  humanSeries: SeriesResult
+  opponentSeries: SeriesResult
+  result: MatchupResult
+  step: CombatStep
+}
+
+export type MatchupLine = {
+  aId: string
+  bId: string
+  aName: string
+  bName: string
+  aPoints: number
+  bPoints: number
+  /** Damage coach A deals to coach B. */
+  aDamage: number
+  /** Damage coach B deals to coach A. */
+  bDamage: number
+  ghost: boolean
+}
+
+export type RoundSummary = {
+  round: number
+  opponentName: string | null
+  myPoints: number
+  oppPoints: number
+  damageDealt: number
+  damageTaken: number
+  outcome: 'win' | 'loss' | 'tie' | 'bye'
+  lines: MatchupLine[]
+  merges: MergeEvent[]
+}
+
+export type CombatLogEntry = { round: number; text: string; kind: 'score' | 'turnover' | 'big' | 'info' }
+
+export type MatchControllerState = {
+  version: 1
+  match: MatchState
+  humanId: string
+  shop: ShopState
+  phase: UiPhase
+  prepEndsAt: number | null
+  combat: CombatState | null
+  /** Match state with every matchup applied, committed once the human's combat finishes. */
+  pendingMatch: MatchState | null
+  pendingLines: MatchupLine[]
+  summary: RoundSummary | null
+  income: IncomeBreakdown | null
+  selectedId: string | null
+  placementSide: Side
+  message: string
+  log: CombatLogEntry[]
+  roundMerges: MergeEvent[]
+  testFlags: TestFlags
+}
+
+declare global {
+  interface Window {
+    __TEST_FLAGS__?: TestFlags
+  }
+}
+
+export function getTestFlags(): TestFlags {
+  if (typeof window === 'undefined') return {}
+  const params = new URLSearchParams(window.location.search)
+  const win = window.__TEST_FLAGS__
+  const num = (k: string) => (params.get(k) !== null ? Number(params.get(k)) : undefined)
+  return {
+    shortMatch: params.get('shortMatch') === '1' || params.get('shortMatch') === 'true' || win?.shortMatch,
+    startHp: win?.startHp ?? num('startHp'),
+    coaches: win?.coaches ?? num('coaches'),
+    startGold: win?.startGold ?? num('startGold'),
+    seed: win?.seed ?? num('seed'),
+  }
+}
+
+export const HUMAN_ID = 'human'
+
+export function humanCoach(state: MatchControllerState): CoachState {
+  const c = state.match.coaches.find((x) => x.id === state.humanId)
+  if (!c) throw new Error('Human coach missing')
+  return c
+}
+
+/** Replace the human coach; optionally the shared pool in the same update so neither overwrites the other. */
+function withHuman(state: MatchControllerState, coach: CoachState, pool = state.match.pool): MatchControllerState {
+  return {
+    ...state,
+    match: { ...state.match, pool, coaches: state.match.coaches.map((c) => (c.id === state.humanId ? coach : c)) },
+  }
+}
+
+function shopSeed(match: MatchState): number {
+  return (match.matchSeed * 7 + match.round * 7919 + 13) >>> 0
+}
+
+export function initHumanMatch(seed = 42, flags: TestFlags = getTestFlags(), now = Date.now()): MatchControllerState {
+  const coachCount = Math.max(2, flags.coaches ?? 8)
+  const base = initMatch(flags.seed ?? seed, coachCount)
+  const coaches = base.coaches.map((c, i) => {
+    let next = c
+    if (i === 0) {
+      next = { ...c, id: HUMAN_ID, displayName: 'You', personality: 'balanced', focusSchemeTags: ['air_raid', 'cover2'] as SchemeTag[] }
+      if (flags.startGold !== undefined) next = { ...next, gold: flags.startGold }
+    }
+    if (flags.startHp !== undefined) next = { ...next, hp: flags.startHp }
+    else if (flags.shortMatch) next = { ...next, hp: 6 }
+    return next
+  })
+  const match = { ...base, coaches }
+  const state: MatchControllerState = {
+    version: 1,
+    match,
+    humanId: HUMAN_ID,
+    shop: initShop(match.pool, 1, shopSeed(match)),
+    phase: 'prep',
+    prepEndsAt: null,
+    combat: null,
+    pendingMatch: null,
+    pendingLines: [],
+    summary: null,
+    income: null,
+    selectedId: null,
+    placementSide: 'offense',
+    message: 'Buy athletes, drag them onto your hexes, pick your calls, then Ready.',
+    log: [],
+    roundMerges: [],
+    testFlags: flags,
+  }
+  return beginRound(state, now, true)
+}
+
+/** Round start: income + XP (from round 2), pairings, a fresh (or locked) shop, then the AI preps. */
+export function beginRound(state: MatchControllerState, now: number, first = false): MatchControllerState {
+  const before = state.match.coaches.find((c) => c.id === state.humanId)
+  const income = !first && before && state.match.round > 1 ? roundIncome(before) : null
+  let match = startRound(state.match)
+  match = runAiPrep(match, state.humanId)
+  const human = match.coaches.find((c) => c.id === state.humanId)!
+  const shop = first ? state.shop : refreshShopForRound(state.shop, match.pool, human.level, shopSeed(match))
+  return {
+    ...state,
+    match,
+    shop,
+    income,
+    phase: 'prep',
+    combat: null,
+    pendingMatch: null,
+    pendingLines: [],
+    summary: null,
+    selectedId: null,
+    roundMerges: [],
+    prepEndsAt: now + RULES.prepTimerMs,
+    message: income ? `Round ${match.round}: +${income.total} gold (${income.base} base, ${income.interest} interest, ${income.streak} streak).` : state.message,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Prep actions
+
+export function buyFromShop(state: MatchControllerState, offerId: string): MatchControllerState {
+  if (state.phase !== 'prep') return state
+  const res = buyOffer(humanCoach(state), state.shop, state.match.pool, offerId)
+  if (res.error) return { ...state, message: buyErrorText(res.error) }
+  const def = res.instance.definitionId
+  const mergeText = res.merges.length ? ` ${res.merges.map((m) => `${'★'.repeat(m.stars)} upgrade!`).join(' ')}` : ''
+  return {
+    ...withHuman(state, res.coach, res.pool),
+    shop: res.shop,
+    roundMerges: [...state.roundMerges, ...res.merges],
+    message: `Signed ${def.split('_').slice(1).join(' ')}.${mergeText}`,
+  }
+}
+
+function buyErrorText(error: string): string {
+  switch (error) {
+    case 'insufficient_gold':
+      return 'Not enough gold.'
+    case 'bench_full':
+      return 'Bench is full: place or sell someone first.'
+    case 'pool_empty':
+      return 'No copies left in the pool.'
+    default:
+      return 'That offer is gone.'
+  }
+}
+
+export function reroll(state: MatchControllerState): MatchControllerState {
+  if (state.phase !== 'prep') return state
+  const res = rerollShop(humanCoach(state), state.shop, state.match.pool, shopSeed(state.match))
+  if ('error' in res) return { ...state, message: 'Not enough gold to reroll.' }
+  return { ...withHuman(state, res.coach), shop: res.shop, message: 'Shop rerolled.' }
+}
+
+export function buyXp(state: MatchControllerState): MatchControllerState {
+  if (state.phase !== 'prep') return state
+  const before = humanCoach(state)
+  const res = buyXpOp(before)
+  if ('error' in res) return { ...state, message: res.error === 'max_level' ? 'Already max level.' : 'Not enough gold for XP.' }
+  const leveled = res.level > before.level
+  return { ...withHuman(state, res), message: leveled ? `Level ${res.level}! ${res.level} athletes per side.` : `+${RULES.xp.buyAmount} XP.` }
+}
+
+export function toggleLock(state: MatchControllerState): MatchControllerState {
+  const shop = toggleShopLock(state.shop)
+  return { ...state, shop, message: shop.locked ? 'Shop locked for next round.' : 'Shop unlocked.' }
+}
+
+export function sellAthlete(state: MatchControllerState, instanceId: string): MatchControllerState {
+  if (state.phase !== 'prep') return state
+  const res = sellInstance(humanCoach(state), state.match.pool, instanceId)
+  if (res.error) return { ...state, message: 'Cannot sell that.' }
+  return {
+    ...withHuman(state, res.coach, res.pool),
+    selectedId: state.selectedId === instanceId ? null : state.selectedId,
+    message: `Sold for ${res.refund} gold.`,
+  }
+}
+
+export function selectAthlete(state: MatchControllerState, instanceId: string | null): MatchControllerState {
+  return { ...state, selectedId: state.selectedId === instanceId ? null : instanceId }
+}
+
+export function setPlacementSide(state: MatchControllerState, side: Side): MatchControllerState {
+  return { ...state, placementSide: side }
+}
+
+export function placeAthlete(state: MatchControllerState, side: Side, instanceId: string, hex: Hex): MatchControllerState {
+  if (state.phase !== 'prep') return state
+  const res = placeOnHex(humanCoach(state), side, instanceId, hex)
+  if ('error' in res) {
+    const text = res.error === 'board_full' ? `Board full: level up to field more than ${humanCoach(state).level}.` : res.error === 'bench_full' ? 'Bench is full.' : 'Cannot place there.'
+    return { ...state, message: text }
+  }
+  return { ...withHuman(state, res), selectedId: null, message: '' }
+}
+
+export function unplaceAthlete(state: MatchControllerState, side: Side, instanceId: string): MatchControllerState {
+  if (state.phase !== 'prep') return state
+  const res = removeFromSide(humanCoach(state), side, instanceId)
+  if ('error' in res) return { ...state, message: res.error === 'bench_full' ? 'Bench is full.' : '' }
+  return { ...withHuman(state, res), message: '' }
+}
+
+export function setPlayCall(state: MatchControllerState, side: Side, playCallId: string): MatchControllerState {
+  const human = humanCoach(state)
+  return withHuman(state, side === 'offense' ? { ...human, offensePlayCallId: playCallId } : { ...human, defensePlayCallId: playCallId })
+}
+
+// ---------------------------------------------------------------------------
+// Ready -> combat -> summary
+
+function lineFor(match: MatchState, p: Pairing, out: MatchupOutcome): MatchupLine {
+  const name = (id: string) => coachForPairing(match.coaches, id, p)?.displayName ?? id
+  return {
+    aId: p.aId,
+    bId: p.bId,
+    aName: name(p.aId),
+    bName: name(p.bId),
+    aPoints: out.result.aOffensePoints + out.result.aDefensePoints,
+    bPoints: out.result.bOffensePoints + out.result.bDefensePoints,
+    aDamage: out.result.aHpDamage,
+    bDamage: out.result.bHpDamage,
+    ghost: out.result.ghost,
+  }
+}
+
+/** Lock in: every matchup resolves now; HP changes are held until the human's combat has played. */
+export function markReady(state: MatchControllerState): MatchControllerState {
+  if (state.phase !== 'prep') return state
+  const match = state.match
+  let coaches = [...match.coaches]
+  const lines: MatchupLine[] = []
+  let combat: CombatState | null = null
+  for (const p of match.pairings) {
+    const a = coachForPairing(match.coaches, p.aId, p)
+    const b = coachForPairing(match.coaches, p.bId, p)
+    if (!a || !b) continue
+    const out = resolveMatchup(a, b, matchupSeed(match, p), match.round, !!p.ghostOfId)
+    coaches = applyMatchupToCoaches(coaches, out.result, match.round)
+    lines.push(lineFor(match, p, out))
+    if (p.aId === state.humanId || p.bId === state.humanId) {
+      const humanIsA = p.aId === state.humanId
+      const opp = humanIsA ? b : a
+      combat = {
+        pairing: p,
+        opponentId: opp.id,
+        opponentName: opp.displayName,
+        humanIsA,
+        humanSeries: humanIsA ? out.aSeries : out.bSeries,
+        opponentSeries: humanIsA ? out.bSeries : out.aSeries,
+        result: out.result,
+        step: 'human-offense',
+      }
+    }
+  }
+  const pendingMatch: MatchState = { ...match, coaches }
+  const next: MatchControllerState = { ...state, pendingMatch, pendingLines: lines, prepEndsAt: null, selectedId: null }
+  if (!combat) return toSummary(next, null)
+  return { ...next, phase: 'combat', combat, message: `Kickoff vs ${combat.opponentName}` }
+}
+
+/** The presentation finished one series. */
+export function advanceSeries(state: MatchControllerState): MatchControllerState {
+  if (state.phase !== 'combat' || !state.combat) return state
+  if (state.combat.step === 'human-offense') return { ...state, combat: { ...state.combat, step: 'opponent-offense' } }
+  return toSummary(state, state.combat)
+}
+
+export function skipCombat(state: MatchControllerState): MatchControllerState {
+  if (state.phase !== 'combat') return state
+  return toSummary(state, state.combat)
+}
+
+function seriesLog(round: number, series: SeriesResult, who: string): CombatLogEntry[] {
+  const out: CombatLogEntry[] = []
+  for (const p of series.plays) {
+    if (p.touchdown) out.push({ round, kind: 'score', text: `${who}: TD! ${p.why}` })
+    else if (p.fgAttempt) out.push({ round, kind: p.fgMade ? 'score' : 'info', text: `${who}: ${p.why}` })
+    else if (p.interception || p.fumble) out.push({ round, kind: 'turnover', text: `${who}: ${p.why}` })
+    else if (p.yards >= 15 || p.sack) out.push({ round, kind: 'big', text: `${who}: ${p.why}` })
+  }
+  return out
+}
+
+function toSummary(state: MatchControllerState, combat: CombatState | null): MatchControllerState {
+  const match = state.pendingMatch ?? state.match
+  const round = state.match.round
+  let summary: RoundSummary
+  let log = state.log
+  if (combat) {
+    const r = combat.result
+    const aTotal = r.aOffensePoints + r.aDefensePoints
+    const bTotal = r.bOffensePoints + r.bDefensePoints
+    const my = combat.humanIsA ? aTotal : bTotal
+    const opp = combat.humanIsA ? bTotal : aTotal
+    summary = {
+      round,
+      opponentName: combat.opponentName,
+      myPoints: my,
+      oppPoints: opp,
+      damageDealt: combat.humanIsA ? r.aHpDamage : r.bHpDamage,
+      damageTaken: combat.humanIsA ? r.bHpDamage : r.aHpDamage,
+      outcome: my === opp ? 'tie' : my > opp ? 'win' : 'loss',
+      lines: state.pendingLines,
+      merges: state.roundMerges,
+    }
+    log = [...seriesLog(round, combat.humanSeries, 'You'), ...seriesLog(round, combat.opponentSeries, combat.opponentName), ...log].slice(0, 80)
+  } else {
+    summary = { round, opponentName: null, myPoints: 0, oppPoints: 0, damageDealt: 0, damageTaken: 0, outcome: 'bye', lines: state.pendingLines, merges: state.roundMerges }
+  }
+  return { ...state, match, pendingMatch: null, combat: null, phase: 'roundSummary', summary, log }
+}
+
+/** Leave the round summary: end the match or start the next round. */
+export function continueFromSummary(state: MatchControllerState, now: number): MatchControllerState {
+  if (state.phase !== 'roundSummary') return state
+  const coaches = state.match.coaches
+  const winnerId = pickWinner(coaches)
+  const human = coaches.find((c) => c.id === state.humanId)
+  if (winnerId || human?.eliminated || coaches.every((c) => c.eliminated)) {
+    return {
+      ...state,
+      phase: 'finished',
+      match: { ...state.match, winnerId },
+      message: winnerId === state.humanId ? 'You win the match!' : human?.eliminated ? 'Eliminated.' : 'Match over.',
+    }
+  }
+  return beginRound({ ...state, match: { ...state.match, round: state.match.round + 1 } }, now)
+}
+
+/** Soft timer: at zero the human is auto-readied. */
+export function tick(state: MatchControllerState, now: number): MatchControllerState {
+  if (state.phase === 'prep' && state.prepEndsAt !== null && now >= state.prepEndsAt) return markReady(state)
+  return state
+}
+
+export function remainingPrepMs(state: MatchControllerState, now = Date.now()): number {
+  if (state.prepEndsAt === null) return 0
+  return Math.max(0, state.prepEndsAt - now)
+}
+
+/** Adds time while the game is paused so the soft timer doesn't run out. */
+export function extendPrep(state: MatchControllerState, ms: number): MatchControllerState {
+  if (state.prepEndsAt === null) return state
+  return { ...state, prepEndsAt: state.prepEndsAt + ms }
+}

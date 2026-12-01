@@ -1,0 +1,1332 @@
+import { RULES } from '../data/rules.fixture.ts'
+import { FIELD_CENTER_Y, FIELD_WIDTH, GOAL_X, clampToField, dist, hexToField, runSpeed } from './field.ts'
+import { ROLE_LABELS } from './hex.ts'
+import {
+  ballFlight,
+  easeBetween,
+  polyline,
+  pursue,
+  round3,
+  sampleTrack,
+  sequence,
+  type MotionFn,
+  type Vec,
+} from './motion.ts'
+import { createRng, type Rng } from './rng.ts'
+import type { TeamMods } from './schemes.ts'
+import type {
+  ActionEvent,
+  ActionKind,
+  BallKey,
+  ClimaxType,
+  DefenseAssignment,
+  FieldUnit,
+  OffenseAssignment,
+  PlayCallDefinition,
+  PlayResolution,
+  PlayState,
+  PresentationEvent,
+  RouteType,
+} from './types.ts'
+
+export type KickerInfo = { rating: number; uid: string; name: string; definitionId: string | null }
+
+export type PlayInput = {
+  seed: number
+  playIndex: number
+  offense: FieldUnit[]
+  defense: FieldUnit[]
+  offenseMods: TeamMods
+  defenseMods: TeamMods
+  offenseCall: PlayCallDefinition
+  defenseCall: PlayCallDefinition
+  playState: PlayState
+  mode: 'normal' | 'fg'
+  kicker?: KickerInfo
+}
+
+type Outcome = {
+  yards: number
+  touchdown: boolean
+  turnover: boolean
+  sack: boolean
+  incompletion: boolean
+  interception: boolean
+  fumble: boolean
+  fgMade: boolean
+  fgAttempt: boolean
+  climax: ClimaxType
+  why: string
+  starIds: string[]
+  endT: number
+}
+
+type Ctx = {
+  rng: Rng
+  input: PlayInput
+  los: number
+  start: Map<string, Vec>
+  motion: Map<string, MotionFn>
+  actions: ActionEvent[]
+  ball: BallKey[]
+  extraUnits: FieldUnit[]
+}
+
+const n = (v: number) => v / 100
+const logistic = (x: number) => 1 / (1 + Math.exp(-x))
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+
+function gauss(rng: Rng): number {
+  return (rng() + rng() + rng() + rng() - 2) * 1.73
+}
+
+function shortName(u: FieldUnit): string {
+  if (!u.definitionId) return u.displayName
+  return u.displayName.split(' ')[0] ?? u.displayName
+}
+
+function sideTag(u: FieldUnit): string {
+  if (u.hex.col < 3) return ' L'
+  if (u.hex.col > 3) return ' R'
+  return ''
+}
+
+function label(u: FieldUnit): string {
+  return `${shortName(u)} (${ROLE_LABELS[u.role]}${sideTag(u)})`
+}
+
+export const ROUTE_NAMES: Record<RouteType, string> = {
+  go: 'Go',
+  post: 'Post',
+  cross: 'Crosser',
+  flat: 'Flat',
+  curl: 'Curl',
+  seam: 'Seam',
+  drag: 'Drag',
+  wheel: 'Wheel',
+}
+
+function act(ctx: Ctx, t: number, kind: ActionKind, actors: string[], at: Vec, impact: number): void {
+  ctx.actions.push({ t: round3(t), kind, actors, x: round3(at.x), y: round3(at.y), impact: round3(clamp(impact, 0, 1)) })
+}
+
+function posOf(ctx: Ctx, uid: string, t: number): Vec {
+  const fn = ctx.motion.get(uid)
+  return fn ? fn(t) : ctx.start.get(uid)!
+}
+
+function startOf(ctx: Ctx, uid: string): Vec {
+  return ctx.start.get(uid)!
+}
+
+export function pickQb(off: FieldUnit[]): FieldUnit {
+  const pocket = off.filter((u) => u.role === 'POCKET')
+  const pool = pocket.length ? pocket : off
+  return [...pool].sort((a, b) => b.ratings.pass - a.ratings.pass)[0]!
+}
+
+function pickCenter(off: FieldUnit[], qb: FieldUnit): FieldUnit {
+  const line = off.filter((u) => u.role === 'LINE')
+  if (!line.length) return qb
+  return [...line].sort((a, b) => Math.abs(a.hex.col - 3) - Math.abs(b.hex.col - 3))[0]!
+}
+
+export function offAssignment(u: FieldUnit, call: PlayCallDefinition, qb: FieldUnit): OffenseAssignment {
+  const a = call.offenseAssignments
+  if (!a) return { kind: 'pass_block' }
+  if (u.uid === qb.uid) return a.POCKET
+  if (u.role === 'POCKET') return a.BACK
+  return a[u.role as keyof typeof a] ?? { kind: 'pass_block' }
+}
+
+export function defAssignment(u: FieldUnit, call: PlayCallDefinition): DefenseAssignment {
+  const a = call.defenseAssignments
+  if (!a) return { kind: 'zone_hook' }
+  return a[u.role as keyof typeof a] ?? { kind: 'zone_hook' }
+}
+
+function towardMiddle(y: number): number {
+  return y < FIELD_CENTER_Y ? 1 : -1
+}
+
+export function routeWaypoints(route: RouteType, s: Vec, depthScale = 1): Vec[] {
+  const m = towardMiddle(s.y)
+  const P = (dx: number, dy: number): Vec => clampToField(s.x + dx * depthScale, s.y + dy)
+  switch (route) {
+    case 'go':
+      return [s, P(30, -m * 1)]
+    case 'seam':
+      return [s, P(26, 0)]
+    case 'post':
+      return [s, P(10, 0), P(26, m * 10)]
+    case 'curl':
+      return [s, P(10, 0), P(8.5, m * 1.2)]
+    case 'cross':
+      return [s, P(3, m * 1), P(5.5, m * 24)]
+    case 'drag':
+      return [s, P(2, m * 1), P(2.5, m * 18)]
+    case 'flat':
+      return [s, P(1.5, -m * 1.5), P(3, -m * 9)]
+    case 'wheel':
+      return [s, P(1, -m * 6), P(20, -m * 8)]
+  }
+}
+
+const ROUTE_READ_T: Record<RouteType, number> = { go: 2.5, seam: 2.2, post: 2.3, curl: 1.6, cross: 1.6, drag: 1.25, flat: 1.0, wheel: 2.4 }
+const DEEP_ROUTES = new Set<RouteType>(['go', 'seam', 'post', 'wheel'])
+const SHORT_ROUTES = new Set<RouteType>(['curl', 'drag', 'flat', 'cross'])
+
+type CoverType = 'man' | 'press' | 'zone_deep' | 'zone_flat' | 'zone_hook' | 'bracket' | 'open'
+
+const MATCHUP: Record<Exclude<CoverType, 'open' | 'press'>, Record<RouteType, number>> = {
+  man: { go: 0.9, seam: 0.8, post: 0.7, cross: 1.1, drag: 0.8, curl: 0, flat: 0.3, wheel: 0.8 },
+  zone_deep: { go: -1.4, seam: 0.9, post: -0.6, curl: 1.4, cross: 0.9, drag: 1.2, flat: 1.5, wheel: -0.3 },
+  zone_flat: { go: 1.0, seam: 0.8, post: 0.8, curl: 0.4, cross: 0.2, drag: -0.3, flat: -1.4, wheel: 1.6 },
+  zone_hook: { go: 1.2, seam: 0.6, post: -0.2, curl: -1.0, cross: -1.1, drag: -0.8, flat: 0.6, wheel: 1.0 },
+  bracket: { go: -2, seam: -2, post: -2, cross: -1.6, drag: -1.4, curl: -1.8, flat: -1.2, wheel: -2 },
+}
+
+export function zoneCenter(kind: 'zone_deep' | 'zone_flat' | 'zone_hook', s: Vec, los: number): Vec {
+  if (kind === 'zone_deep') return clampToField(Math.max(s.x, los + 15), s.y + (FIELD_CENTER_Y - s.y) * 0.12)
+  if (kind === 'zone_hook') return clampToField(los + 7, s.y + (FIELD_CENTER_Y - s.y) * 0.2)
+  return clampToField(los + 4, s.y - towardMiddle(s.y) * 4)
+}
+
+export const ZONE_RADIUS = { zone_deep: 9, zone_hook: 6, zone_flat: 6 }
+
+type Receiver = {
+  u: FieldUnit
+  route: RouteType
+  path: { at: MotionFn; endT: number }
+  readT: number
+  delay: number
+}
+
+type Coverage = { defender: FieldUnit | null; type: CoverType; extra: number }
+
+type CarrierResult = {
+  path: MotionFn
+  endT: number
+  end: Vec
+  touchdown: boolean
+  tackler: FieldUnit | null
+  jukes: { t: number; defender: FieldUnit; at: Vec }[]
+  contactT: number
+  fumble: boolean
+}
+
+type ChaseCandidate = { u: FieldUnit; pos: Vec; eligibleT: number }
+
+/**
+ * Run a ball carrier downfield against pursuing defenders. Contacts come from geometry (who can reach the carrier first),
+ * broken tackles from ratings. Returns the carrier path and the tackle (or touchdown).
+ */
+function runCarrier(
+  ctx: Ctx,
+  carrier: FieldUnit,
+  startPos: Vec,
+  startT: number,
+  leadIn: Vec[],
+  chasers: ChaseCandidate[],
+  elusiveBonus: number,
+  direction: 1 | -1 = 1,
+): CarrierResult {
+  const rng = ctx.rng
+  const speed = runSpeed(carrier.ratings.speed) * 0.96
+  const goalX = direction === 1 ? GOAL_X + 1.5 : -1.5
+  const elusive = 0.45 * n(carrier.ratings.speed) + 0.3 * n(carrier.ratings.power) + 0.25 * n(carrier.ratings.vision) + elusiveBonus
+
+  let waypoints: Vec[] = [startPos, ...leadIn]
+  let laneY = (leadIn.at(-1) ?? startPos).y
+  const pushDownfield = (from: Vec): Vec => clampToField(goalX, clamp(from.y + (laneY - from.y), 2, FIELD_WIDTH - 2))
+  waypoints.push(pushDownfield(waypoints.at(-1)!))
+
+  const remaining = [...chasers]
+  const jukes: CarrierResult['jukes'] = []
+  let tackler: FieldUnit | null = null
+  let contactT = 0
+  let end: Vec = waypoints.at(-1)!
+  let path = polyline(waypoints, speed, startT)
+
+  for (let iter = 0; iter < 7; iter++) {
+    path = polyline(waypoints, speed, startT)
+    let best: { c: ChaseCandidate; t: number } | null = null
+    for (const c of remaining) {
+      // Pursuers lose a beat reacting and take imperfect angles.
+      const vd = runSpeed(c.u.ratings.speed) * (0.84 + 0.1 * n(c.u.ratings.vision))
+      const t0 = Math.max(startT, c.eligibleT)
+      for (let t = t0; t <= path.endT + 0.01; t += 0.05) {
+        const p = path.at(t)
+        const reach = vd * Math.max(0, t - c.eligibleT - 0.2) + 1.0
+        if (dist(c.pos.x, c.pos.y, p.x, p.y) <= reach) {
+          if (!best || t < best.t) best = { c, t }
+          break
+        }
+      }
+    }
+    if (!best) break
+
+    const contactAt = path.at(best.t)
+    const d = best.c.u
+    const tackle = 0.5 * n(d.ratings.power) + 0.25 * n(d.ratings.speed) + 0.25 * n(d.ratings.vision)
+    const fromBehind = direction === 1 ? best.c.pos.x < contactAt.x - 1.5 : best.c.pos.x > contactAt.x + 1.5
+    const pBreak = clamp(0.2 + 1.1 * (elusive - tackle) + (fromBehind ? 0.15 : 0), 0.06, 0.65)
+    remaining.splice(remaining.indexOf(best.c), 1)
+
+    if (rng() < pBreak) {
+      jukes.push({ t: best.t, defender: d, at: contactAt })
+      const cutDir = best.c.pos.y > contactAt.y ? -1 : 1
+      laneY = clamp(contactAt.y + cutDir * (2 + rng() * 2.5), 2.5, FIELD_WIDTH - 2.5)
+      const cut = clampToField(contactAt.x + direction * 1.5, laneY)
+      // Re-anchor: keep the traveled path up to the contact, then cut.
+      const traveled: Vec[] = []
+      for (let i = 0; i < waypoints.length; i++) {
+        if (path.times[i]! < best.t) traveled.push(waypoints[i]!)
+      }
+      waypoints = [...traveled, contactAt, cut]
+      waypoints.push(pushDownfield(cut))
+      // Survivors keep closing while the carrier cuts.
+      for (const c of remaining) {
+        const vd = runSpeed(c.u.ratings.speed)
+        const travel = Math.max(0, best.t - Math.max(c.eligibleT, startT)) * vd * 0.8
+        const dd = dist(c.pos.x, c.pos.y, contactAt.x, contactAt.y)
+        if (dd > 0.01) {
+          const f = Math.min(1, travel / dd) * 0.85
+          c.pos = { x: c.pos.x + (contactAt.x - c.pos.x) * f, y: c.pos.y + (contactAt.y - c.pos.y) * f }
+        }
+        c.eligibleT = Math.max(c.eligibleT, best.t)
+      }
+      continue
+    }
+
+    tackler = d
+    contactT = best.t
+    const fall = clampToField(contactAt.x + direction * (0.6 + n(carrier.ratings.power) * 1.4), contactAt.y)
+    const traveled: Vec[] = []
+    for (let i = 0; i < waypoints.length; i++) {
+      if (path.times[i]! < best.t) traveled.push(waypoints[i]!)
+    }
+    waypoints = [...traveled, contactAt, fall]
+    path = polyline(waypoints, speed, startT)
+    end = fall
+    break
+  }
+
+  if (!tackler) {
+    path = polyline(waypoints, speed, startT)
+    end = waypoints.at(-1)!
+  }
+  const touchdown = direction === 1 ? end.x >= GOAL_X : end.x <= 0
+  const endT = tackler ? contactT + 0.45 : path.endT
+  let fumble = false
+  if (tackler) {
+    const hit = n(tackler.ratings.power) - n(carrier.ratings.power)
+    fumble = rng() < clamp(0.012 + 0.04 * Math.max(0, hit), 0.005, 0.05)
+  }
+  return { path: path.at, endT, end, touchdown, tackler, jukes, contactT, fumble }
+}
+
+/** After the ball is live, every defender (except overrides) chases the carrier. */
+function pursuitMotions(ctx: Ctx, defenders: FieldUnit[], fromT: number, endT: number, carrierPath: MotionFn, skip: Set<string>): void {
+  for (const d of defenders) {
+    if (skip.has(d.uid)) continue
+    const before = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
+    const p0 = before(fromT)
+    const chase = pursue(p0, fromT, endT + 1, runSpeed(d.ratings.speed) * 0.92, carrierPath, 0.3, 1.2)
+    ctx.motion.set(d.uid, sequence([{ from: 0, fn: before }, { from: fromT, fn: chase }]))
+  }
+}
+
+/** Tackler meets the carrier exactly at contact, then goes down with him. Jukees whiff past. */
+function contactOverrides(ctx: Ctx, res: CarrierResult, direction: 1 | -1 = 1): Set<string> {
+  const handled = new Set<string>()
+  for (const j of res.jukes) {
+    const d = j.defender
+    const before = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
+    const t0 = Math.max(0, j.t - 0.55)
+    const from = before(t0)
+    const whiff = clampToField(j.at.x + direction * 1.2, j.at.y + (from.y > j.at.y ? -1.6 : 1.6))
+    ctx.motion.set(
+      d.uid,
+      sequence([
+        { from: 0, fn: before },
+        { from: t0, fn: easeBetween(from, j.at, t0, j.t) },
+        { from: j.t, fn: easeBetween(j.at, whiff, j.t, j.t + 0.4) },
+      ]),
+    )
+    handled.add(d.uid)
+  }
+  if (res.tackler) {
+    const d = res.tackler
+    const before = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
+    const t0 = Math.max(0, res.contactT - 0.55)
+    const from = before(t0)
+    const meet = res.path(res.contactT)
+    const offset = { x: meet.x - direction * 0.5, y: meet.y + (from.y > meet.y ? 0.5 : -0.5) }
+    ctx.motion.set(
+      d.uid,
+      sequence([
+        { from: 0, fn: before },
+        { from: t0, fn: easeBetween(from, offset, t0, res.contactT) },
+        { from: res.contactT, fn: easeBetween(offset, res.end, res.contactT, res.contactT + 0.4) },
+      ]),
+    )
+    handled.add(d.uid)
+  }
+  return handled
+}
+
+function holdAfter(fn: MotionFn, t: number): MotionFn {
+  return (tt) => fn(Math.min(tt, t))
+}
+
+/** Offense players without the ball jog toward the play once it's decided. */
+function offenseFollow(ctx: Ctx, units: FieldUnit[], fromT: number, carrierPath: MotionFn, skip: Set<string>): void {
+  for (const u of units) {
+    if (skip.has(u.uid)) continue
+    const before = ctx.motion.get(u.uid) ?? (() => startOf(ctx, u.uid))
+    const p0 = before(fromT)
+    const follow = pursue(p0, fromT, fromT + 6, runSpeed(u.ratings.speed) * 0.55, carrierPath, 0, 4)
+    ctx.motion.set(u.uid, sequence([{ from: 0, fn: before }, { from: fromT, fn: follow }]))
+  }
+}
+
+function snapBall(ctx: Ctx, center: FieldUnit, receiver: FieldUnit, catchT: number): void {
+  const c = startOf(ctx, center.uid)
+  const r = posOf(ctx, receiver.uid, catchT)
+  ctx.ball.push({ t: 0, x: c.x + 0.4, y: c.y, z: 0.4, holder: center.uid })
+  ctx.ball.push(...ballFlight({ x: c.x + 0.4, y: c.y }, r, 0, catchT, 0.25, 0.4, 1.3, 4))
+  ctx.ball.push({ t: catchT, x: r.x, y: r.y, z: 1.3, holder: receiver.uid })
+}
+
+// ---------------------------------------------------------------------------
+// Pass plays
+
+function resolvePass(ctx: Ctx): Outcome {
+  const { rng, input, los } = ctx
+  const off = input.offense
+  const def = input.defense
+  const oMods = input.offenseMods
+  const dMods = input.defenseMods
+  const isPA = input.offenseCall.family === 'play_action'
+  const qb = pickQb(off)
+  const center = pickCenter(off, qb)
+  const qbAssign = offAssignment(qb, input.offenseCall, qb)
+  const steps = qbAssign.kind === 'qb_drop' ? qbAssign.steps : 5
+  const dropYards = steps === 3 ? 1.2 : steps === 5 ? 2.5 : 4
+  const dropT = (steps === 3 ? 0.6 : steps === 5 ? 0.95 : 1.3) + (isPA ? 0.45 : 0)
+  const qbStart = startOf(ctx, qb.uid)
+  const qbSpot: Vec = { x: qbStart.x - dropYards, y: qbStart.y }
+
+  // Play-action: the QB turns to fake to the back first.
+  const backs = off.filter((u) => u.uid !== qb.uid && offAssignment(u, input.offenseCall, qb).kind === 'fake')
+  const fakeBack = backs[0]
+  let qbMotion: MotionFn
+  if (isPA && fakeBack) {
+    const mesh: Vec = { x: qbStart.x - 0.8, y: qbStart.y + (startOf(ctx, fakeBack.uid).y >= qbStart.y ? 1.2 : -1.2) }
+    qbMotion = sequence([
+      { from: 0, fn: easeBetween(qbStart, mesh, 0.3, 0.75) },
+      { from: 0.75, fn: easeBetween(mesh, qbSpot, 0.75, dropT) },
+    ])
+  } else {
+    qbMotion = easeBetween(qbStart, qbSpot, 0.3, dropT)
+  }
+  ctx.motion.set(qb.uid, qbMotion)
+
+  // --- Protection ---
+  const rushers = def.filter((u) => ['rush', 'contain', 'blitz'].includes(defAssignment(u, input.defenseCall).kind))
+  const blockers = off.filter((u) => {
+    if (u.uid === qb.uid) return false
+    const a = offAssignment(u, input.offenseCall, qb)
+    return a.kind === 'pass_block' || a.kind === 'chip' || (a.kind === 'fake' && a.then === 'block')
+  })
+  const freeBlockers = [...blockers].sort((a, b) => (a.role === 'LINE' ? 0 : 1) - (b.role === 'LINE' ? 0 : 1))
+  type RushResult = { rusher: FieldUnit; blocker: FieldUnit | null; won: boolean; winT: number; arrival: number; margin: number }
+  const rushResults: RushResult[] = []
+  const rushOrder = [...rushers].sort((a, b) => Math.abs(startOf(ctx, a.uid).y - FIELD_CENTER_Y) - Math.abs(startOf(ctx, b.uid).y - FIELD_CENTER_Y))
+  for (const r of rushOrder) {
+    const rs = startOf(ctx, r.uid)
+    const kind = defAssignment(r, input.defenseCall).kind
+    let bestIdx = -1
+    let bestD = Infinity
+    freeBlockers.forEach((b, i) => {
+      const d = Math.abs(startOf(ctx, b.uid).y - rs.y) + (b.role === 'LINE' ? 0 : 2)
+      if (d < bestD) {
+        bestD = d
+        bestIdx = i
+      }
+    })
+    const blocker = bestIdx >= 0 && bestD < 12 ? freeBlockers.splice(bestIdx, 1)[0]! : null
+    const speed = runSpeed(r.ratings.speed)
+    const blitzBoost = kind === 'blitz' ? dMods.blitz * 0.5 : 0
+    if (!blocker) {
+      const delay = kind === 'blitz' ? 0.3 : 0.1
+      const arrival = delay + dist(rs.x, rs.y, qbSpot.x, qbSpot.y) / speed + 0.25
+      rushResults.push({ rusher: r, blocker: null, won: true, winT: delay, arrival, margin: 1 })
+      continue
+    }
+    const chip = offAssignment(blocker, input.offenseCall, qb).kind === 'chip' ? 0.06 : 0
+    const rushPow = 0.55 * n(r.ratings.power) + 0.45 * n(r.ratings.speed) + dMods.pressure * 0.5 + blitzBoost
+    const blockPow = 0.7 * n(blocker.ratings.block) + 0.3 * n(blocker.ratings.power) + chip - oMods.passBias * 0.2
+    const margin = rushPow - blockPow
+    let pWin = logistic(margin * 6 - 1.05)
+    if (kind === 'contain') pWin *= 0.6
+    const won = rng() < pWin
+    const winT = 1.5 - clamp(margin, -0.2, 0.3) * 1.5 + rng() * 0.6
+    const arrival = winT + 6.5 / speed + 0.2
+    rushResults.push({ rusher: r, blocker, won, winT, arrival, margin })
+  }
+  const winners = rushResults.filter((r) => r.won).sort((a, b) => a.arrival - b.arrival)
+  const pressure = winners[0] ?? null
+  const pressureT = pressure ? pressure.arrival : 4.3 + rng() * 0.6
+
+  // --- Routes ---
+  const receivers: Receiver[] = []
+  for (const u of off) {
+    if (u.uid === qb.uid) continue
+    const a = offAssignment(u, input.offenseCall, qb)
+    let route: RouteType | null = null
+    let delay = 0
+    if (a.kind === 'route') route = a.route
+    else if (a.kind === 'chip') {
+      route = a.then
+      delay = 0.55
+    } else if (a.kind === 'fake' && a.then !== 'block') {
+      route = a.then
+      delay = 0.7
+    }
+    if (!route) continue
+    const s = startOf(ctx, u.uid)
+    const pts = routeWaypoints(route, s, 0.9 + rng() * 0.22)
+    const speed = runSpeed(u.ratings.speed) * (0.92 + rng() * 0.06)
+    const line = polyline(pts, speed, delay)
+    const readT = ROUTE_READ_T[route] + delay + (rng() - 0.5) * 0.3
+    receivers.push({ u, route, path: { at: line.at, endT: line.endT }, readT, delay })
+    ctx.motion.set(u.uid, line.at)
+  }
+
+  // --- Coverage ---
+  const coverers = def.filter((u) => !rushers.includes(u))
+  const deepHelp = coverers.some((u) => {
+    const k = defAssignment(u, input.defenseCall).kind
+    return k === 'zone_deep' || k === 'bracket'
+  })
+  const coverage = new Map<string, Coverage>()
+  const danger = (r: Receiver) => n(r.u.ratings.speed) * 0.5 + n(r.u.ratings.hands) * 0.5
+  const byDanger = [...receivers].sort((a, b) => danger(b) - danger(a))
+
+  const manDefs = coverers.filter((u) => defAssignment(u, input.defenseCall).kind === 'man')
+  const bracketDefs = coverers.filter((u) => defAssignment(u, input.defenseCall).kind === 'bracket')
+  const zoneDefs = coverers.filter((u) => ['zone_deep', 'zone_flat', 'zone_hook'].includes(defAssignment(u, input.defenseCall).kind))
+
+  // Man: greedy nearest pairing by alignment.
+  const openMan = [...manDefs]
+  const unmatched: Receiver[] = []
+  for (const r of byDanger) {
+    const rs = startOf(ctx, r.u.uid)
+    let bi = -1
+    let bd = Infinity
+    openMan.forEach((d, i) => {
+      const ds = startOf(ctx, d.uid)
+      const cost = Math.abs(ds.y - rs.y) + Math.abs(ds.x - rs.x) * 0.25
+      if (cost < bd) {
+        bd = cost
+        bi = i
+      }
+    })
+    if (bi >= 0 && bd < 20) {
+      const d = openMan.splice(bi, 1)[0]!
+      const press = (defAssignment(d, input.defenseCall) as { press?: boolean }).press === true
+      coverage.set(r.u.uid, { defender: d, type: press ? 'press' : 'man', extra: 0 })
+    } else unmatched.push(r)
+  }
+  // Bracket the most dangerous receiver.
+  if (bracketDefs.length && byDanger[0]) {
+    const top = byDanger[0]
+    coverage.set(top.u.uid, { defender: bracketDefs[0]!, type: 'bracket', extra: 0 })
+    const idx = unmatched.indexOf(top)
+    if (idx >= 0) unmatched.splice(idx, 1)
+  }
+  // Leftover man defenders spy underneath; extra bracket safeties sit deep.
+  for (const d of openMan) zoneDefs.push(d)
+  for (const d of bracketDefs.slice(1)) zoneDefs.push(d)
+
+  // Zones: the closest zone defender to the receiver's read point takes him; overloaded zones leak.
+  const zoneLoad = new Map<string, Receiver[]>()
+  for (const r of unmatched) {
+    const p = r.path.at(r.readT)
+    let best: { d: FieldUnit; extra: number; type: CoverType } | null = null
+    for (const d of zoneDefs) {
+      const kindRaw = defAssignment(d, input.defenseCall).kind
+      const kind = (kindRaw === 'man' ? 'zone_hook' : kindRaw === 'bracket' ? 'zone_deep' : kindRaw) as 'zone_deep' | 'zone_flat' | 'zone_hook'
+      const zc = zoneCenter(kind, startOf(ctx, d.uid), los)
+      const extra = Math.max(0, dist(zc.x, zc.y, p.x, p.y) - ZONE_RADIUS[kind])
+      if (!best || extra < best.extra) best = { d, extra, type: kind }
+    }
+    if (best && best.extra < 9) {
+      coverage.set(r.u.uid, { defender: best.d, type: best.type, extra: best.extra })
+      const list = zoneLoad.get(best.d.uid) ?? []
+      list.push(r)
+      zoneLoad.set(best.d.uid, list)
+    } else coverage.set(r.u.uid, { defender: null, type: 'open', extra: 0 })
+  }
+  const overload = new Set<string>()
+  for (const list of zoneLoad.values()) {
+    if (list.length < 2) continue
+    const sorted = [...list].sort((a, b) => b.path.at(b.readT).x - a.path.at(a.readT).x)
+    for (const r of sorted.slice(1)) overload.add(r.u.uid)
+  }
+
+  const blitzers = rushers.filter((u) => defAssignment(u, input.defenseCall).kind === 'blitz').length
+  // Where each coverer is expected to be at a given time: with his man, or sitting in his zone.
+  const expectedSpot = (d: FieldUnit, t: number): Vec => {
+    const mine = receivers.find((r) => {
+      const c = coverage.get(r.u.uid)
+      return c?.defender?.uid === d.uid && (c.type === 'man' || c.type === 'press' || c.type === 'bracket')
+    })
+    if (mine) return mine.path.at(t)
+    const k = defAssignment(d, input.defenseCall).kind
+    const zk = k === 'zone_deep' || k === 'bracket' ? 'zone_deep' : k === 'zone_flat' ? 'zone_flat' : 'zone_hook'
+    return zoneCenter(zk, startOf(ctx, d.uid), los)
+  }
+  const crossers = receivers.filter((r) => r.route === 'cross' || r.route === 'drag').length
+  const sepOf = new Map<string, number>()
+  for (const r of receivers) {
+    const cov = coverage.get(r.u.uid)!
+    let sep: number
+    if (!cov.defender || cov.type === 'open') {
+      const p = r.path.at(r.readT)
+      const nearest = Math.min(30, ...coverers.map((d) => {
+        const e = expectedSpot(d, r.readT)
+        return dist(e.x, e.y, p.x, p.y)
+      }))
+      sep = clamp(0.45 * nearest - 0.6, 0, 6) + rng() * 1.2
+    } else {
+      const d = cov.defender
+      sep =
+        0.1 +
+        6 * (n(r.u.ratings.speed) - n(d.ratings.speed)) +
+        4.5 * (0.5 * n(r.u.ratings.vision) + 0.5 * n(r.u.ratings.hands) - n(d.ratings.cover))
+      if (cov.type === 'press') {
+        sep += SHORT_ROUTES.has(r.route) ? -0.8 : r.u.ratings.speed > d.ratings.speed ? 1.0 : -0.6
+        sep += MATCHUP.man[r.route]
+      } else {
+        sep += MATCHUP[cov.type][r.route]
+      }
+      if ((cov.type === 'man' || cov.type === 'press') && DEEP_ROUTES.has(r.route) && deepHelp) sep -= 1.2
+      // Mesh rub: crossing receivers pick off man defenders trailing them.
+      if ((cov.type === 'man' || cov.type === 'press') && (r.route === 'cross' || r.route === 'drag') && crossers >= 2) sep += 2.2
+      sep += cov.extra * 0.45
+      if (overload.has(r.u.uid)) sep += 1.8
+      sep -= dMods.coverage * 3
+      if (isPA) sep += oMods.playAction * 3 + (cov.type === 'zone_hook' || d.role === 'BOX' ? 1.0 : 0)
+      sep += gauss(rng) * 1.1
+    }
+    if (DEEP_ROUTES.has(r.route)) sep += oMods.deepThreat * 3
+    sep += oMods.passBias * 2
+    if (blitzers > 0 && SHORT_ROUTES.has(r.route)) sep += 0.4
+    sepOf.set(r.u.uid, sep)
+  }
+
+  // --- Defender motion before the throw ---
+  for (const d of coverers) {
+    const ds = startOf(ctx, d.uid)
+    const covered = receivers.find((r) => coverage.get(r.u.uid)?.defender?.uid === d.uid)
+    const kind = defAssignment(d, input.defenseCall).kind
+    if (covered && (kind === 'man' || kind === 'bracket')) {
+      const sep = sepOf.get(covered.u.uid) ?? 1
+      const cushion = kind === 'bracket' ? 3 : 0
+      ctx.motion.set(d.uid, (t) => {
+        const rp = covered.path.at(t)
+        const grow = clamp(t / Math.max(0.5, covered.readT), 0, 1)
+        const gap = 0.7 + Math.max(0, sep) * grow * 0.8
+        const align = easeBetween(ds, { x: rp.x + cushion, y: rp.y }, 0, 0.6)(t)
+        return t < 0.6 ? align : { x: rp.x - gap * 0.6 + cushion, y: rp.y + (ds.y > rp.y ? 0.6 : -0.6) * grow }
+      })
+    } else {
+      const zk = (kind === 'zone_deep' || kind === 'bracket' ? 'zone_deep' : kind === 'zone_flat' ? 'zone_flat' : 'zone_hook') as 'zone_deep' | 'zone_flat' | 'zone_hook'
+      const zc = zoneCenter(zk, ds, los)
+      const drop = polyline([ds, zc], runSpeed(d.ratings.speed) * 0.85, 0.15)
+      const mine = receivers.filter((r) => coverage.get(r.u.uid)?.defender?.uid === d.uid)
+      ctx.motion.set(d.uid, (t) => {
+        const base = drop.at(t)
+        if (!mine.length || t < drop.endT) return base
+        const rp = mine[0]!.path.at(t)
+        const f = clamp((t - drop.endT) / 1.5, 0, 0.5)
+        return { x: base.x + (rp.x - base.x) * f, y: base.y + (rp.y - base.y) * f }
+      })
+    }
+  }
+
+  // --- Line motion ---
+  for (const b of blockers) {
+    const bs = startOf(ctx, b.uid)
+    const matchup = rushResults.find((r) => r.blocker?.uid === b.uid)
+    const set: Vec = { x: bs.x - 1.1, y: bs.y }
+    if (!matchup) {
+      ctx.motion.set(b.uid, easeBetween(bs, set, 0, 0.5))
+      continue
+    }
+    const r = matchup.rusher
+    const contact: Vec = { x: set.x + 0.9, y: (set.y + startOf(ctx, r.uid).y) / 2 }
+    const engagedB: Vec = { x: contact.x - 0.45, y: contact.y }
+    const engagedR: Vec = { x: contact.x + 0.45, y: contact.y }
+    ctx.motion.set(
+      b.uid,
+      sequence([
+        { from: 0, fn: easeBetween(bs, engagedB, 0, 0.45) },
+        ...(matchup.won ? [{ from: matchup.winT, fn: easeBetween(engagedB, { x: engagedB.x - 0.8, y: engagedB.y + 1 }, matchup.winT, matchup.winT + 0.4) }] : []),
+      ]),
+    )
+    const rs = startOf(ctx, r.uid)
+    if (matchup.won) {
+      const engaged = easeBetween(rs, engagedR, 0, 0.45)
+      const chase = pursue(engagedR, matchup.winT, 8, runSpeed(r.ratings.speed), qbMotion, 0, 0.7)
+      ctx.motion.set(r.uid, sequence([{ from: 0, fn: engaged }, { from: matchup.winT, fn: chase }]))
+      act(ctx, matchup.winT, 'block_win', [r.uid, b.uid], engagedR, 0.35)
+    } else {
+      ctx.motion.set(r.uid, (t) => {
+        const p = easeBetween(rs, engagedR, 0, 0.45)(t)
+        return t < 0.45 ? p : { x: engagedR.x + Math.sin(t * 9) * 0.15, y: engagedR.y + Math.cos(t * 7) * 0.12 }
+      })
+    }
+  }
+  for (const rr of rushResults.filter((r) => !r.blocker)) {
+    const rs = startOf(ctx, rr.rusher.uid)
+    ctx.motion.set(rr.rusher.uid, pursue(rs, rr.winT, 8, runSpeed(rr.rusher.ratings.speed), qbMotion, 0, 0.7))
+  }
+
+  snapBall(ctx, center, qb, 0.3)
+  act(ctx, 0, 'snap', [center.uid, qb.uid], startOf(ctx, center.uid), 0.1)
+  if (isPA && fakeBack) act(ctx, 0.6, 'fake', [qb.uid, fakeBack.uid], qbMotion(0.6), 0.25)
+  if (pressure) act(ctx, Math.max(0.5, pressure.arrival - 0.45), 'pressure', [pressure.rusher.uid, qb.uid], qbSpot, 0.3)
+
+  // --- QB decision ---
+  const vision = n(qb.ratings.vision)
+  // The QB's internal clock is noisy: low-vision passers hold the ball too long.
+  const feltPressureT = pressureT + 0.25 + gauss(rng) * 0.55 * (1.3 - vision)
+  const candidates = receivers
+    .map((r) => {
+      const readT = Math.max(r.readT, dropT)
+      const sep = sepOf.get(r.u.uid) ?? 0
+      const depth = r.path.at(readT + 0.7).x - los
+      // Expected gain as the QB sees it: catch chance times depth plus room to run.
+      const seen = sep + gauss(rng) * (1.25 - vision)
+      const pSeen = logistic(-0.4 + 0.9 * seen + 1.2 * n(qb.ratings.pass) - 0.05 * Math.max(0, depth))
+      const perceived = pSeen * (Math.max(0, depth) + 1 + 0.5 * clamp(seen, 0, 4)) - (1 - pSeen) * 1.5
+      return { r, readT, sep, perceived }
+    })
+    .filter((c) => c.readT <= feltPressureT - 0.15)
+    .sort((a, b) => b.perceived - a.perceived)
+
+  const choice = candidates[0]
+  const heldTooLong = !!pressure && !!choice && choice.readT > pressureT - 0.1
+  if (!choice || heldTooLong || (choice.perceived < -0.5 && pressure && pressureT < 3)) {
+    // Sack, scramble or throwaway.
+    const rusher = pressure?.rusher ?? def[0]!
+    const qbSpeed = n(qb.ratings.speed)
+    const contain = pressure ? defAssignment(rusher, input.defenseCall).kind === 'contain' : false
+    const escape = logistic((qbSpeed - n(rusher.ratings.speed)) * 4 - 0.4 - (contain ? 0.6 : 0))
+    if (rng() < escape) {
+      // Scramble.
+      const t0 = pressureT - 0.1
+      const qbPos = qbMotion(t0)
+      const chasers: ChaseCandidate[] = def.map((d) => ({ u: d, pos: posOf(ctx, d.uid, t0), eligibleT: t0 + (d.uid === rusher.uid ? 0.4 : 0) }))
+      const lane = clamp(qbPos.y + (rng() < 0.5 ? -6 : 6), 4, FIELD_WIDTH - 4)
+      const res = runCarrier(ctx, qb, qbPos, t0, [{ x: los - 1, y: lane }], chasers, -0.05)
+      ctx.motion.set(qb.uid, sequence([{ from: 0, fn: qbMotion }, { from: t0, fn: res.path }]))
+      act(ctx, t0, 'juke', [qb.uid, rusher.uid], qbPos, 0.45)
+      return finishCarry(ctx, qb, res, t0, def, off, `${label(qb)} escaped ${shortName(rusher)} and scrambled`, 'run')
+    }
+    const t = pressureT
+    const spot = qbMotion(t)
+    const fall = clampToField(spot.x - 0.8, spot.y)
+    ctx.motion.set(qb.uid, sequence([{ from: 0, fn: holdAfter(qbMotion, t) }, { from: t, fn: easeBetween(spot, fall, t, t + 0.4) }]))
+    const rb = ctx.motion.get(rusher.uid) ?? (() => startOf(ctx, rusher.uid))
+    ctx.motion.set(rusher.uid, sequence([{ from: 0, fn: rb }, { from: t - 0.35, fn: easeBetween(rb(t - 0.35), spot, t - 0.35, t) }, { from: t, fn: easeBetween(spot, fall, t, t + 0.4) }]))
+    const yards = Math.round(fall.x - los)
+    act(ctx, t, 'sack', [rusher.uid, qb.uid], spot, 0.85)
+    const fumble = rng() < 0.06
+    let endT = t + 0.5
+    if (fumble) {
+      const loose = clampToField(spot.x - 1.5, spot.y + (rng() - 0.5) * 3)
+      ctx.ball.push(...ballFlight(spot, loose, t, t + 0.5, 0.6, 1, 0.2, 5))
+      const recoverer = [...def].sort((a, b) => dist(posOf(ctx, a.uid, t).x, posOf(ctx, a.uid, t).y, loose.x, loose.y) - dist(posOf(ctx, b.uid, t).x, posOf(ctx, b.uid, t).y, loose.x, loose.y))[0]!
+      const rp = posOf(ctx, recoverer.uid, t)
+      if (recoverer.uid !== rusher.uid) ctx.motion.set(recoverer.uid, sequence([{ from: 0, fn: ctx.motion.get(recoverer.uid) ?? (() => rp) }, { from: t, fn: easeBetween(rp, loose, t, t + 0.9) }]))
+      ctx.ball.push({ t: t + 0.9, x: loose.x, y: loose.y, z: 0.3, holder: recoverer.uid })
+      act(ctx, t + 0.15, 'fumble', [qb.uid, recoverer.uid], loose, 0.9)
+      endT = t + 1.1
+    }
+    const freeRusher = !pressure?.blocker
+    const why = fumble
+      ? `${shortName(rusher)} strip-sacked ${shortName(qb)}: fumble recovered by the defense`
+      : freeRusher
+        ? `${label(rusher)} came free on the ${input.defenseCall.name} and sacked ${shortName(qb)} in ${t.toFixed(1)}s`
+        : `${label(rusher)} beat ${shortName(pressure!.blocker!)} and got home in ${t.toFixed(1)}s`
+    return {
+      yards: fumble ? 0 : yards,
+      touchdown: false,
+      turnover: fumble,
+      sack: true,
+      incompletion: false,
+      interception: false,
+      fumble,
+      fgMade: false,
+      fgAttempt: false,
+      climax: fumble ? 'fumble' : 'sack',
+      why,
+      starIds: [rusher.uid, qb.uid],
+      endT,
+    }
+  }
+
+  // --- Throw ---
+  const target = choice.r
+  const throwT = Math.min(Math.max(choice.readT, dropT + 0.1), pressureT - 0.1)
+  const qbPos = qbMotion(throwT)
+  const ballSpeed = 17 + 9 * n(qb.ratings.pass)
+  let catchT = throwT + 0.6
+  for (let i = 0; i < 4; i++) {
+    const p = target.path.at(catchT)
+    catchT = throwT + dist(qbPos.x, qbPos.y, p.x, p.y) / ballSpeed + 0.05
+  }
+  const catchPos = target.path.at(catchT)
+  const air = dist(qbPos.x, qbPos.y, catchPos.x, catchPos.y)
+  const underPressure = pressure ? throwT > pressureT - 0.45 : false
+  const sep = choice.sep
+  const pComplete = logistic(-2.0 + 0.8 * sep + 2.0 * n(qb.ratings.pass) + 1.2 * n(target.u.ratings.hands) - 0.05 * air - (underPressure ? 0.5 : 0))
+  const cov = coverage.get(target.u.uid)!
+  const nearest =
+    cov.defender ??
+    [...def].sort((a, b) => dist(posOf(ctx, a.uid, catchT).x, posOf(ctx, a.uid, catchT).y, catchPos.x, catchPos.y) - dist(posOf(ctx, b.uid, catchT).x, posOf(ctx, b.uid, catchT).y, catchPos.x, catchPos.y))[0]!
+
+  ctx.motion.set(qb.uid, sequence([{ from: 0, fn: holdAfter(qbMotion, throwT) }, { from: throwT, fn: easeBetween(qbPos, { x: qbPos.x - 0.3, y: qbPos.y }, throwT, throwT + 0.4) }]))
+  ctx.ball.push({ t: throwT - 0.05, x: qbPos.x, y: qbPos.y, z: 2, holder: qb.uid })
+  const peak = clamp(air * 0.12, 1.2, 7)
+  ctx.ball.push(...ballFlight(qbPos, catchPos, throwT, catchT, peak, 2.1, 1.5, 14))
+  act(ctx, throwT, 'throw', [qb.uid, target.u.uid], qbPos, clamp(0.2 + air / 50, 0.2, 0.7))
+
+  // Pressure that didn't get home still arrives after the throw.
+  if (pressure) {
+    const prb = ctx.motion.get(pressure.rusher.uid)!
+    const at = Math.max(throwT + 0.15, pressureT)
+    ctx.motion.set(pressure.rusher.uid, sequence([{ from: 0, fn: prb }, { from: at, fn: easeBetween(prb(at), { x: qbPos.x - 0.6, y: qbPos.y + 0.4 }, at, at + 0.35) }]))
+  }
+
+  // Defenders break on the ball.
+  for (const d of coverers) {
+    const before = ctx.motion.get(d.uid)!
+    const p0 = before(throwT + 0.15)
+    const isCov = d.uid === nearest.uid
+    const goal = isCov ? { x: catchPos.x - Math.max(0.5, sep * 0.7), y: catchPos.y + 0.6 } : catchPos
+    const brk = pursue(p0, throwT + 0.15, catchT + 0.05, runSpeed(d.ratings.speed) * (isCov ? 1 : 0.9), () => goal, 0, isCov ? 0.2 : 1.5)
+    ctx.motion.set(d.uid, sequence([{ from: 0, fn: before }, { from: throwT + 0.15, fn: brk }]))
+  }
+
+  const roll = rng()
+  if (roll > pComplete) {
+    const pInt = clamp(0.015 + 0.05 * Math.max(0, -sep) + 0.2 * (n(nearest.ratings.cover) - 0.75) + (underPressure ? 0.08 : 0) + n(nearest.ratings.hands) * 0.05 - 0.03, 0.02, 0.4)
+    const intRoll = rng()
+    if (intRoll < pInt) {
+      // Pick six: the defender returns it the other way.
+      const picker = nearest
+      const pickPos = posOf(ctx, picker.uid, catchT)
+      const meet: Vec = { x: catchPos.x - 0.3, y: catchPos.y }
+      const before = ctx.motion.get(picker.uid)!
+      ctx.motion.set(picker.uid, sequence([{ from: 0, fn: before }, { from: catchT - 0.25, fn: easeBetween(pickPos, meet, catchT - 0.25, catchT) }]))
+      ctx.ball.push({ t: catchT, x: meet.x, y: meet.y, z: 1.4, holder: picker.uid })
+      act(ctx, catchT, 'int', [picker.uid, target.u.uid], meet, 0.95)
+      const returner = { ...picker, ratings: { ...picker.ratings, speed: picker.ratings.speed * 1.12 } }
+      const res = runCarrier(ctx, returner, meet, catchT + 0.1, [clampToField(meet.x - 4, meet.y + (meet.y < FIELD_CENTER_Y ? 3 : -3))], [], 0.5, -1)
+      const pickerFn = ctx.motion.get(picker.uid)!
+      ctx.motion.set(picker.uid, sequence([{ from: 0, fn: pickerFn }, { from: catchT + 0.1, fn: res.path }]))
+      for (const o of off) {
+        const fn = ctx.motion.get(o.uid)!
+        const chase = pursue(fn(catchT + 0.3), catchT + 0.3, res.endT + 1, runSpeed(o.ratings.speed) * 0.85, res.path, 0.2, 1.5)
+        ctx.motion.set(o.uid, sequence([{ from: 0, fn }, { from: catchT + 0.3, fn: chase }]))
+      }
+      for (const d of def) {
+        if (d.uid === picker.uid) continue
+        const fn = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
+        const escort = pursue(fn(catchT + 0.3), catchT + 0.3, res.endT + 1, runSpeed(d.ratings.speed) * 0.8, res.path, -0.2, 3)
+        ctx.motion.set(d.uid, sequence([{ from: 0, fn }, { from: catchT + 0.3, fn: escort }]))
+      }
+      const endT = res.endT
+      act(ctx, endT, 'td', [picker.uid], res.end, 1)
+      return {
+        yards: 0,
+        touchdown: false,
+        turnover: true,
+        sack: false,
+        incompletion: true,
+        interception: true,
+        fumble: false,
+        fgMade: false,
+        fgAttempt: false,
+        climax: 'interception',
+        why: `${label(picker)} jumped ${shortName(target.u)}'s ${ROUTE_NAMES[target.route]} and took it back: pick six!`,
+        starIds: [picker.uid, target.u.uid],
+        endT,
+      }
+    }
+    // Incomplete: the ball falls past the receiver.
+    const past = clampToField(catchPos.x + 2.5, catchPos.y + (rng() - 0.5) * 2)
+    ctx.ball.push(...ballFlight(catchPos, past, catchT, catchT + 0.45, 0.4, 1.5, 0.1, 4).slice(1))
+    const dropped = sep > 1.2
+    act(ctx, catchT, dropped ? 'drop' : 'incomplete', [target.u.uid, nearest.uid], catchPos, 0.4)
+    const why = dropped
+      ? `${label(target.u)} had ${sep.toFixed(1)} yards of space on the ${ROUTE_NAMES[target.route]} but dropped it`
+      : `${label(nearest)} blanketed ${shortName(target.u)} on the ${ROUTE_NAMES[target.route]} (${Math.max(0, sep).toFixed(1)} yd separation)`
+    const tr = ctx.motion.get(target.u.uid)!
+    ctx.motion.set(target.u.uid, holdAfter(tr, catchT + 0.3))
+    return {
+      yards: 0,
+      touchdown: false,
+      turnover: false,
+      sack: false,
+      incompletion: true,
+      interception: false,
+      fumble: false,
+      fgMade: false,
+      fgAttempt: false,
+      climax: 'incompletion',
+      why,
+      starIds: [nearest.uid, target.u.uid],
+      endT: catchT + 0.6,
+    }
+  }
+
+  // Catch and run after the catch.
+  ctx.ball.push({ t: catchT, x: catchPos.x, y: catchPos.y, z: 1.4, holder: target.u.uid })
+  act(ctx, catchT, 'catch', [target.u.uid, nearest.uid], catchPos, clamp(0.3 + (catchPos.x - los) / 40, 0.3, 0.8))
+  const chasers: ChaseCandidate[] = def.map((d) => {
+    const engaged = rushResults.find((r) => r.rusher.uid === d.uid && !r.won)
+    return { u: d, pos: posOf(ctx, d.uid, catchT), eligibleT: catchT + (engaged ? 1.2 : d.uid === nearest.uid ? 0.05 : 0.15) }
+  })
+  const res = runCarrier(ctx, target.u, catchPos, catchT, [], chasers, 0)
+  const before = ctx.motion.get(target.u.uid)!
+  ctx.motion.set(target.u.uid, sequence([{ from: 0, fn: before }, { from: catchT, fn: res.path }]))
+  const open = cov.type === 'open' || !cov.defender
+  const why = open
+    ? `${label(target.u)} found a hole in the ${input.defenseCall.name}: wide open on the ${ROUTE_NAMES[target.route]}`
+    : `${label(target.u)} beat ${shortName(cov.defender!)} on a ${ROUTE_NAMES[target.route]}, ${Math.max(0, sep).toFixed(1)} yards of separation`
+  return finishCarry(ctx, target.u, res, catchT, def, off.filter((u) => u.uid !== target.u.uid), why, 'pass')
+}
+
+/** Shared tail for any ball carrier: pursuit, contact, tackle/TD/fumble events and outcome. */
+function finishCarry(
+  ctx: Ctx,
+  carrier: FieldUnit,
+  res: CarrierResult,
+  fromT: number,
+  def: FieldUnit[],
+  teammates: FieldUnit[],
+  baseWhy: string,
+  kind: 'pass' | 'run',
+): Outcome {
+  const los = ctx.los
+  const handled = contactOverrides(ctx, res)
+  pursuitMotions(ctx, def, fromT + 0.1, res.endT, res.path, handled)
+  offenseFollow(ctx, teammates, fromT + 0.4, res.path, new Set([carrier.uid]))
+  for (const j of res.jukes) act(ctx, j.t, 'juke', [carrier.uid, j.defender.uid], j.at, 0.5)
+
+  let yards = Math.round(res.end.x - los)
+  let why = baseWhy
+  let endT = res.endT
+  let fumble = false
+  let turnover = false
+  if (res.touchdown) {
+    yards = GOAL_X - los
+    act(ctx, res.endT, 'td', [carrier.uid], res.end, 1)
+    if (res.jukes.length) why += `, broke ${res.jukes.length} tackle${res.jukes.length > 1 ? 's' : ''} and took it to the house`
+    else why += ' and outran everyone to the end zone'
+  } else if (res.tackler) {
+    const big = clamp(0.35 + n(res.tackler.ratings.power) * 0.4 + (yards < 1 ? 0.15 : 0), 0.3, 0.9)
+    act(ctx, res.contactT, 'tackle', [res.tackler.uid, carrier.uid], res.path(res.contactT), big)
+    if (res.jukes.length) why += `, juked ${res.jukes.map((j) => shortName(j.defender)).join(' and ')}`
+    why += `; ${shortName(res.tackler)} made the stop`
+    if (res.fumble) {
+      fumble = true
+      turnover = true
+      const at = res.end
+      const loose = clampToField(at.x + 1.2, at.y + (ctx.rng() - 0.5) * 3)
+      ctx.ball.push({ t: res.contactT, x: at.x, y: at.y, z: 1, holder: null })
+      ctx.ball.push(...ballFlight(at, loose, res.contactT, res.contactT + 0.5, 0.7, 1, 0.2, 5))
+      const recoverer = res.tackler
+      ctx.ball.push({ t: res.contactT + 0.85, x: loose.x, y: loose.y, z: 0.3, holder: recoverer.uid })
+      act(ctx, res.contactT + 0.1, 'fumble', [carrier.uid, recoverer.uid], loose, 0.9)
+      why = `${shortName(res.tackler)} punched the ball out of ${shortName(carrier)}'s hands: fumble!`
+      endT = res.contactT + 1.1
+      yards = 0
+    }
+  }
+  if (los + yards <= 0 && !res.touchdown) {
+    yards = -los
+  }
+  const climax: ClimaxType = fumble
+    ? 'fumble'
+    : res.touchdown
+      ? 'explosive_td'
+      : kind === 'pass'
+        ? yards >= 20
+          ? 'chunk'
+          : 'catch'
+        : yards <= 1
+          ? 'stuff'
+          : yards >= 12
+            ? 'chunk'
+            : 'run_gain'
+  return {
+    yards,
+    touchdown: res.touchdown,
+    turnover,
+    sack: false,
+    incompletion: false,
+    interception: false,
+    fumble,
+    fgMade: false,
+    fgAttempt: false,
+    climax,
+    why,
+    starIds: [carrier.uid, ...(res.tackler ? [res.tackler.uid] : [])],
+    endT,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Run plays (inside zone and QB draw)
+
+function resolveRun(ctx: Ctx): Outcome {
+  const { rng, input, los } = ctx
+  const off = input.offense
+  const def = input.defense
+  const oMods = input.offenseMods
+  const dMods = input.defenseMods
+  const isDraw = input.offenseCall.family === 'draw'
+  const qb = pickQb(off)
+  const center = pickCenter(off, qb)
+
+  const runners = off.filter((u) => offAssignment(u, input.offenseCall, qb).kind === 'run')
+  const carrier = isDraw
+    ? qb
+    : ([...runners].sort((a, b) => b.ratings.speed + b.ratings.power + b.ratings.vision - (a.ratings.speed + a.ratings.power + a.ratings.vision))[0] ??
+      off.filter((u) => u.role === 'BACK')[0] ??
+      qb)
+
+  // Choose the gap on the side where the front is lighter.
+  const front = def.filter((u) => u.role === 'FRONT' || u.role === 'BOX')
+  const weight = (side: -1 | 1) =>
+    front.filter((u) => Math.sign(startOf(ctx, u.uid).y - FIELD_CENTER_Y) === side).reduce((s, u) => s + u.ratings.power, 0)
+  const gapSide: -1 | 1 = isDraw ? (rng() < 0.5 ? -1 : 1) : weight(-1) <= weight(1) ? -1 : 1
+  const gapY = FIELD_CENTER_Y + gapSide * (isDraw ? 0.8 : 2.6)
+  const gapName = isDraw ? 'A' : 'B'
+
+  const handoffT = isDraw ? 0.95 : 0.55
+  const qbStart = startOf(ctx, qb.uid)
+  const carrierStart = startOf(ctx, carrier.uid)
+  let mesh: Vec
+  if (isDraw) {
+    mesh = { x: qbStart.x - 1.4, y: qbStart.y }
+    ctx.motion.set(qb.uid, easeBetween(qbStart, mesh, 0.3, handoffT))
+  } else {
+    mesh = { x: qbStart.x - 0.4, y: qbStart.y + gapSide * 1.2 }
+    ctx.motion.set(carrier.uid, easeBetween(carrierStart, mesh, 0, handoffT))
+    const qbAfter: Vec = { x: qbStart.x - 1.6, y: qbStart.y - gapSide * 2 }
+    ctx.motion.set(qb.uid, sequence([{ from: 0, fn: easeBetween(qbStart, { x: qbStart.x - 0.3, y: qbStart.y + gapSide * 0.6 }, 0.25, handoffT) }, { from: handoffT, fn: easeBetween({ x: qbStart.x - 0.3, y: qbStart.y + gapSide * 0.6 }, qbAfter, handoffT, handoffT + 1) }]))
+  }
+
+  // Blocking assignments.
+  const blockers = off.filter((u) => {
+    if (u.uid === carrier.uid || u.uid === qb.uid) return false
+    const a = offAssignment(u, input.offenseCall, qb).kind
+    return a === 'run_block' || a === 'pass_block' || a === 'run'
+  })
+  const runFitters = def.filter((u) => {
+    const k = defAssignment(u, input.defenseCall).kind
+    return u.role === 'FRONT' || u.role === 'BOX' || k === 'blitz' || (u.role === 'NICKEL' && k !== 'zone_deep')
+  })
+  const secondary = def.filter((u) => !runFitters.includes(u))
+
+  type Fit = { d: FieldUnit; blocker: FieldUnit | null; defWon: boolean; inGap: boolean; releaseT: number }
+  const fits: Fit[] = []
+  const openBlockers = [...blockers]
+  const fitOrder = [...runFitters].sort((a, b) => Math.abs(startOf(ctx, a.uid).y - gapY) - Math.abs(startOf(ctx, b.uid).y - gapY))
+  const comboHelp = Math.max(0, blockers.length - runFitters.length)
+  for (const d of fitOrder) {
+    const ds = startOf(ctx, d.uid)
+    let bi = -1
+    let bd = Infinity
+    openBlockers.forEach((b, i) => {
+      const dd = Math.abs(startOf(ctx, b.uid).y - ds.y)
+      if (dd < bd) {
+        bd = dd
+        bi = i
+      }
+    })
+    const inGap = Math.abs(ds.y - gapY) <= 3.5
+    const blocker = bi >= 0 && bd < 14 ? openBlockers.splice(bi, 1)[0]! : null
+    if (!blocker) {
+      fits.push({ d, blocker: null, defWon: true, inGap, releaseT: handoffT })
+      continue
+    }
+    const k = defAssignment(d, input.defenseCall).kind
+    let shed = 0.6 * n(d.ratings.power) + 0.4 * n(d.ratings.speed) + dMods.pressure * 0.3 + dMods.blitz * 0.3
+    if (k === 'blitz') shed += 0.12
+    if (k === 'zone_hook' || k === 'zone_flat' || k === 'zone_deep') shed -= 0.12
+    if (k === 'man') shed -= 0.08
+    if (isDraw && (k === 'blitz' || k === 'rush')) shed -= 0.25
+    const block = 0.65 * n(blocker.ratings.block) + 0.35 * n(blocker.ratings.power) + oMods.runBias * 0.5 + 0.05 * Math.min(2, comboHelp)
+    const defWon = rng() < logistic((shed - block) * 6.5 - 1.25)
+    const releaseT = defWon ? handoffT + (inGap ? 0.1 : 0.35) : handoffT + 1.5 + rng() * 0.8
+    fits.push({ d, blocker, defWon, inGap, releaseT })
+  }
+
+  // Motions for the trenches.
+  for (const f of fits) {
+    const ds = startOf(ctx, f.d.uid)
+    const k = defAssignment(f.d, input.defenseCall).kind
+    const upfield = isDraw && (k === 'blitz' || k === 'rush')
+    if (!f.blocker) {
+      ctx.motion.set(f.d.uid, easeBetween(ds, { x: ds.x - (upfield ? 3 : 0.5), y: ds.y + (gapY - ds.y) * 0.3 }, 0, handoffT))
+      continue
+    }
+    const bs = startOf(ctx, f.blocker.uid)
+    const contact: Vec = { x: los + 0.3, y: (ds.y + bs.y) / 2 }
+    const bEng: Vec = { x: contact.x - 0.45, y: contact.y }
+    const dEng: Vec = { x: contact.x + 0.45, y: contact.y }
+    if (f.defWon) {
+      const shedTo: Vec = f.inGap ? { x: los - 1.2, y: contact.y + (gapY - contact.y) * 0.5 } : { x: los + 0.2, y: contact.y }
+      ctx.motion.set(f.blocker.uid, sequence([{ from: 0, fn: easeBetween(bs, bEng, 0, 0.4) }, { from: 0.7, fn: easeBetween(bEng, { x: bEng.x - 0.6, y: bEng.y - 0.8 }, 0.7, 1.1) }]))
+      ctx.motion.set(f.d.uid, sequence([{ from: 0, fn: easeBetween(ds, dEng, 0, 0.4) }, { from: 0.55, fn: easeBetween(dEng, shedTo, 0.55, handoffT + 0.25) }]))
+      if (f.inGap) act(ctx, 0.6, 'block_win', [f.d.uid, f.blocker.uid], dEng, 0.4)
+    } else {
+      // Sealed: driven back and walled off away from the lane.
+      const drive = 1.2 + n(f.blocker.ratings.power) * 1.5
+      const away = Math.sign(contact.y - gapY) || 1
+      const sealB: Vec = { x: bEng.x + drive, y: bEng.y + away * 1.6 }
+      const sealD: Vec = { x: dEng.x + drive, y: dEng.y + away * 1.6 }
+      ctx.motion.set(f.blocker.uid, sequence([{ from: 0, fn: easeBetween(bs, bEng, 0, 0.4) }, { from: 0.4, fn: easeBetween(bEng, sealB, 0.4, 1.8) }]))
+      ctx.motion.set(f.d.uid, sequence([{ from: 0, fn: easeBetween(ds, dEng, 0, 0.4) }, { from: 0.4, fn: easeBetween(dEng, sealD, 0.4, 1.8) }]))
+    }
+  }
+  // Unused blockers climb to the second level.
+  for (const b of openBlockers) {
+    const bs = startOf(ctx, b.uid)
+    ctx.motion.set(b.uid, easeBetween(bs, { x: los + 4, y: bs.y + (gapY - bs.y) * 0.3 }, 0.1, 1.4))
+  }
+  // Secondary: hold leverage, then read run.
+  for (const d of secondary) {
+    const ds = startOf(ctx, d.uid)
+    const k = defAssignment(d, input.defenseCall).kind
+    const back = k === 'zone_deep' ? 2.5 : k === 'man' ? 1 : 1.5
+    ctx.motion.set(d.uid, easeBetween(ds, { x: ds.x + back, y: ds.y }, 0.1, handoffT + 0.3))
+  }
+  // Receivers with routes on a draw clear out defenders.
+  for (const u of off) {
+    if (ctx.motion.has(u.uid)) continue
+    const a = offAssignment(u, input.offenseCall, qb)
+    if (a.kind === 'route') {
+      const line = polyline(routeWaypoints(a.route, startOf(ctx, u.uid)), runSpeed(u.ratings.speed) * 0.9, 0)
+      ctx.motion.set(u.uid, line.at)
+    }
+  }
+
+  snapBall(ctx, center, qb, 0.3)
+  act(ctx, 0, 'snap', [center.uid, qb.uid], startOf(ctx, center.uid), 0.1)
+  if (isDraw) act(ctx, 0.6, 'fake', [qb.uid], mesh, 0.25)
+  else {
+    ctx.ball.push({ t: handoffT, x: mesh.x, y: mesh.y, z: 1.2, holder: carrier.uid })
+    act(ctx, handoffT, 'handoff', [qb.uid, carrier.uid], mesh, 0.2)
+  }
+
+  // Ball carrier vs. pursuit.
+  const chasers: ChaseCandidate[] = []
+  for (const f of fits) {
+    const p = posOf(ctx, f.d.uid, Math.max(f.releaseT, handoffT))
+    const backside = !f.inGap && f.blocker && !f.defWon
+    chasers.push({ u: f.d, pos: p, eligibleT: f.releaseT + (backside ? 0.4 : 0) })
+  }
+  for (const d of secondary) chasers.push({ u: d, pos: posOf(ctx, d.uid, handoffT + 0.3), eligibleT: handoffT + 0.3 })
+
+  const lead: Vec[] = [{ x: los - 0.4, y: gapY }]
+  const res = runCarrier(ctx, carrier, mesh, handoffT, lead, chasers, oMods.runBias * 0.4 + (isDraw ? 0.03 : 0))
+  const carrierBefore = ctx.motion.get(carrier.uid) ?? (() => carrierStart)
+  ctx.motion.set(carrier.uid, sequence([{ from: 0, fn: carrierBefore }, { from: handoffT, fn: res.path }]))
+
+  const keyBlock = fits.find((f) => f.inGap && f.blocker && !f.defWon)
+  const keyLoss = fits.find((f) => f.inGap && f.defWon)
+  const blitzed = def.some((d) => defAssignment(d, input.defenseCall).kind === 'blitz')
+  let why: string
+  if (isDraw && blitzed && (res.touchdown || res.end.x - los >= 6)) why = `The ${input.defenseCall.name} ran right past ${label(qb)} on the draw`
+  else if (keyLoss && res.end.x - los <= 1) why = `${label(keyLoss.d)} ${keyLoss.blocker ? `shed ${shortName(keyLoss.blocker)}` : 'came in unblocked'} and stuffed ${shortName(carrier)} in the ${gapName} gap`
+  else if (keyBlock) why = `${shortName(keyBlock.blocker!)} sealed ${shortName(keyBlock.d)}; ${label(carrier)} hit the ${gapSide < 0 ? 'left' : 'right'} ${gapName} gap`
+  else why = `${label(carrier)} hit the ${gapSide < 0 ? 'left' : 'right'} ${gapName} gap`
+
+  return finishCarry(ctx, carrier, res, handoffT, def, off.filter((u) => u.uid !== carrier.uid), why, 'run')
+}
+
+// ---------------------------------------------------------------------------
+// Field goals
+
+function resolveFieldGoal(ctx: Ctx): Outcome {
+  const { rng, input, los } = ctx
+  const kicker = input.kicker ?? { rating: 46, uid: 'kicker', name: 'Walk-on K', definitionId: null }
+  const distance = GOAL_X - los + 17
+  const pMake = clamp(0.98 - Math.max(0, distance - 20) * 0.02 + (kicker.rating - 60) / 180, 0.05, 0.97)
+  const made = rng() < pMake
+  const off = input.offense
+  const def = input.defense
+  const holderSpot: Vec = { x: los - 7, y: FIELD_CENTER_Y }
+  const kickerUnit: FieldUnit = {
+    uid: kicker.uid,
+    team: 'offense',
+    coachId: off[0]?.coachId ?? 'kicker',
+    definitionId: kicker.definitionId,
+    displayName: kicker.name,
+    position: 'K',
+    stars: 1,
+    role: 'BACK',
+    hex: { col: 3, row: 3 },
+    fit: 1,
+    ratings: { speed: 50, power: kicker.rating, hands: kicker.rating, cover: 20, block: 20, pass: 50, vision: 50 },
+  }
+  ctx.extraUnits.push(kickerUnit)
+  const kickerStart: Vec = { x: holderSpot.x - 2.5, y: FIELD_CENTER_Y - 1.5 }
+  ctx.start.set(kickerUnit.uid, kickerStart)
+  ctx.motion.set(kickerUnit.uid, easeBetween(kickerStart, { x: holderSpot.x - 0.3, y: FIELD_CENTER_Y - 0.3 }, 0.55, 1.15))
+  const qb = pickQb(off)
+  const center = pickCenter(off, qb)
+  // Everyone else blocks or rushes in place.
+  for (const u of off) {
+    if (u.uid === qb.uid) {
+      ctx.start.set(u.uid, { x: holderSpot.x, y: holderSpot.y + 0.8 })
+      continue
+    }
+    const s = startOf(ctx, u.uid)
+    const tight: Vec = { x: los - 1, y: FIELD_CENTER_Y + (s.y - FIELD_CENTER_Y) * 0.25 }
+    ctx.start.set(u.uid, tight)
+    ctx.motion.set(u.uid, easeBetween(tight, { x: tight.x - 0.8, y: tight.y }, 0, 0.6))
+  }
+  for (const d of def) {
+    const s = startOf(ctx, d.uid)
+    const tight: Vec = { x: los + 1.2 + (d.role === 'DEEP' ? 20 : 0), y: FIELD_CENTER_Y + (s.y - FIELD_CENTER_Y) * 0.3 }
+    ctx.start.set(d.uid, tight)
+    ctx.motion.set(d.uid, easeBetween(tight, { x: tight.x - 1.3, y: tight.y }, 0, 0.9))
+  }
+  const c = startOf(ctx, center.uid)
+  ctx.ball.push({ t: 0, x: c.x + 0.4, y: c.y, z: 0.4, holder: center.uid })
+  ctx.ball.push(...ballFlight({ x: c.x + 0.4, y: c.y }, holderSpot, 0, 0.45, 0.2, 0.4, 0.4, 5))
+  const kickT = 1.15
+  const end: Vec = { x: GOAL_X + 10.5, y: FIELD_CENTER_Y + (made ? (rng() - 0.5) * 3 : (rng() < 0.5 ? -1 : 1) * (4 + rng() * 3)) }
+  const flightT = 0.8 + distance / 40
+  ctx.ball.push({ t: 0.45, x: holderSpot.x, y: holderSpot.y, z: 0.3, holder: null })
+  ctx.ball.push(...ballFlight(holderSpot, end, kickT, kickT + flightT, 9 + distance * 0.12, 0.3, 4.5, 16))
+  act(ctx, 0, 'snap', [center.uid], c, 0.1)
+  act(ctx, kickT, 'kick', [kickerUnit.uid], holderSpot, 0.35)
+  act(ctx, kickT + flightT, made ? 'fg' : 'fg_miss', [kickerUnit.uid], end, made ? 0.75 : 0.5)
+  return {
+    yards: 0,
+    touchdown: false,
+    turnover: !made,
+    sack: false,
+    incompletion: false,
+    interception: false,
+    fumble: false,
+    fgMade: made,
+    fgAttempt: true,
+    climax: 'fg',
+    why: made ? `${kicker.name} drilled it from ${distance} yards` : `${kicker.name}'s ${distance}-yarder sailed wide`,
+    starIds: [kickerUnit.uid],
+    endT: kickT + flightT + 0.2,
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+export function resolvePlay(input: PlayInput): PlayResolution {
+  const rng = createRng((input.seed ^ Math.imul(input.playIndex + 1, 0x9e3779b9)) >>> 0)
+  const los = input.playState.fieldPosition
+  const ctx: Ctx = { rng, input, los, start: new Map(), motion: new Map(), actions: [], ball: [], extraUnits: [] }
+  for (const u of input.offense) ctx.start.set(u.uid, hexToField('offense', u.hex, los))
+  for (const u of input.defense) ctx.start.set(u.uid, hexToField('defense', u.hex, los))
+
+  let outcome: Outcome
+  if (input.mode === 'fg') outcome = resolveFieldGoal(ctx)
+  else if (input.offenseCall.family === 'run' || input.offenseCall.family === 'draw') outcome = resolveRun(ctx)
+  else outcome = resolvePass(ctx)
+
+  const whistleT = outcome.endT + 0.25
+  const duration = round3(outcome.endT + 0.9)
+  ctx.actions.push({ t: round3(whistleT), kind: 'whistle', actors: [], x: 0, y: 0, impact: 0 })
+  ctx.actions.sort((a, b) => a.t - b.t)
+
+  const units = [...input.offense, ...input.defense, ...ctx.extraUnits]
+  const tracks: Record<string, ReturnType<typeof sampleTrack>> = {}
+  for (const u of units) {
+    const fn = ctx.motion.get(u.uid) ?? (() => ctx.start.get(u.uid)!)
+    tracks[u.uid] = sampleTrack(fn, duration)
+  }
+  const ball = [...ctx.ball].sort((a, b) => a.t - b.t)
+
+  // Down and distance.
+  const ps = input.playState
+  const next: PlayState = { ...ps, playNumber: ps.playNumber + 1 }
+  let firstDown = false
+  const safety = !outcome.turnover && !outcome.touchdown && ps.fieldPosition + outcome.yards <= 0
+  if (outcome.touchdown) next.fieldPosition = GOAL_X
+  else if (!outcome.turnover && !outcome.fgAttempt) {
+    next.fieldPosition = clamp(ps.fieldPosition + outcome.yards, 0, GOAL_X)
+    next.yardsToGo = ps.yardsToGo - outcome.yards
+    if (next.yardsToGo <= 0) {
+      firstDown = true
+      next.down = 1
+      next.yardsToGo = Math.min(10, GOAL_X - next.fieldPosition)
+    } else next.down = ps.down + 1
+  }
+
+  const { presnapMs } = RULES.presentation
+  const climaxAction = ctx.actions.find((a) => ['td', 'int', 'sack', 'tackle', 'incomplete', 'drop', 'fg', 'fg_miss', 'fumble'].includes(a.kind))
+  const events: PresentationEvent[] = [
+    { t: 0, type: 'preSnap', phase: 'preSnap', detail: 'Set the formation' },
+    { t: presnapMs, type: 'snap', phase: 'snap', detail: 'Ball snapped' },
+    { t: presnapMs + 200, type: 'develop', phase: 'develop', detail: 'Play develops' },
+    {
+      t: presnapMs + Math.round((climaxAction?.t ?? outcome.endT) * 1000),
+      type: 'climax',
+      phase: 'climax',
+      climax: outcome.climax,
+      athleteIds: outcome.starIds,
+      detail: outcome.why,
+    },
+    { t: presnapMs + Math.round(duration * 1000), type: 'result', phase: 'result', climax: outcome.climax, detail: `${outcome.yards} yards` },
+  ]
+
+  return {
+    yards: outcome.yards,
+    firstDown,
+    touchdown: outcome.touchdown,
+    turnover: outcome.turnover,
+    safety,
+    sack: outcome.sack,
+    incompletion: outcome.incompletion,
+    interception: outcome.interception,
+    fumble: outcome.fumble,
+    fgMade: outcome.fgMade,
+    fgAttempt: outcome.fgAttempt,
+    punt: false,
+    climax: outcome.climax,
+    why: outcome.why,
+    starIds: outcome.starIds,
+    events,
+    actions: ctx.actions,
+    units,
+    tracks,
+    ball,
+    duration,
+    losX: los,
+    firstDownX: Math.min(GOAL_X, los + ps.yardsToGo),
+    startState: ps,
+    nextPlayState: next,
+  }
+}

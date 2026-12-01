@@ -1,0 +1,352 @@
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
+import { useEffect, useMemo, useReducer, useRef } from 'react'
+import * as THREE from 'three'
+import type { TeamColors } from '../data/athleteLooks.ts'
+import { RULES } from '../data/rules.fixture.ts'
+import { benchOf, instanceAt } from '../sim/formation.ts'
+import { allHexes, fitLabel, hexesForRole, ROLE_LABELS, roleFit, roleForHex } from '../sim/hex.ts'
+import { boardSizeForLevel } from '../sim/leveling.ts'
+import { buildLineup } from '../sim/lineup.ts'
+import { teamModsFor } from '../sim/schemes.ts'
+import type { CoachState, Hex, Role, Side } from '../sim/types.ts'
+import { ATHLETE_BY_ID } from '../data/athletes.ts'
+import { optionsForInstance } from './athlete/actorFactory.ts'
+import { AthleteActor } from './athlete/AthleteActor.ts'
+import { benchSlotToWorld, HEX_RADIUS, hexToWorld, nearestBenchSlot, nearestHex } from './coords.ts'
+import { getUi, setUi } from '../ui/uiStore.ts'
+
+export const ROLE_COLORS: Record<Role, string> = {
+  LINE: '#6c7da3',
+  SLOT: '#3f9cc4',
+  WIDE: '#3fbf7a',
+  POCKET: '#e3b52f',
+  BACK: '#d07a45',
+  FRONT: '#d0513f',
+  BOX: '#d08b3f',
+  NICKEL: '#9a6ad6',
+  CORNER: '#3f8fd6',
+  DEEP: '#35b0a6',
+}
+
+export type PrepActions = {
+  place(side: Side, instanceId: string, hex: Hex): void
+  unplace(side: Side, instanceId: string): void
+  select(instanceId: string | null): void
+  sell(instanceId: string): void
+}
+
+const IDLE = { clip: 'idle' as const, timeScale: 1, oneShotTime: null }
+/** Athletes read larger on the board than on the field so each one fills its hex. */
+const PREP_SCALE = 1.3
+
+const labelTex = new Map<string, THREE.CanvasTexture>()
+function roleLabelTexture(text: string, color: string): THREE.CanvasTexture {
+  const key = `${text}|${color}`
+  let t = labelTex.get(key)
+  if (!t) {
+    const c = document.createElement('canvas')
+    c.width = 256
+    c.height = 64
+    const ctx = c.getContext('2d')!
+    ctx.font = '900 40px "Trebuchet MS", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineWidth = 8
+    ctx.strokeStyle = 'rgba(10,8,20,0.75)'
+    ctx.strokeText(text.toUpperCase(), 128, 34)
+    ctx.fillStyle = color
+    ctx.fillText(text.toUpperCase(), 128, 34)
+    t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    labelTex.set(key, t)
+  }
+  return t
+}
+
+const hexGeo = new THREE.CylinderGeometry(HEX_RADIUS * 0.93, HEX_RADIUS * 0.93, 0.14, 6)
+const hexRimGeo = new THREE.RingGeometry(HEX_RADIUS * 0.86, HEX_RADIUS * 0.95, 6)
+
+function HexTile({ side, hex, state, onClick }: { side: Side; hex: Hex; state: 'idle' | 'target' | 'blocked' | 'selected'; onClick: () => void }) {
+  const role = roleForHex(side, hex)
+  const [x, z] = hexToWorld(hex)
+  const color = ROLE_COLORS[role]
+  const emissive = state === 'target' ? 0.9 : state === 'selected' ? 0.6 : 0.15
+  return (
+    <group position={[x, 0.07, z]} name={`hex-${side}-${hex.col}-${hex.row}`}>
+      <mesh geometry={hexGeo} rotation-y={Math.PI / 6} onClick={(e) => (e.stopPropagation(), onClick())}>
+        <meshStandardMaterial color={state === 'blocked' ? '#5a2a2a' : color} transparent opacity={state === 'target' ? 0.75 : 0.42} emissive={color} emissiveIntensity={emissive} roughness={0.7} />
+      </mesh>
+      <mesh geometry={hexRimGeo} rotation-x={-Math.PI / 2} position-y={0.08}>
+        <meshBasicMaterial color={state === 'target' ? '#ffffff' : color} transparent opacity={0.9} toneMapped={false} />
+      </mesh>
+    </group>
+  )
+}
+
+function RoleLabels({ side }: { side: Side }) {
+  const roles: Role[] = side === 'offense' ? ['LINE', 'SLOT', 'WIDE', 'POCKET', 'BACK'] : ['FRONT', 'BOX', 'NICKEL', 'CORNER', 'DEEP']
+  return (
+    <group>
+      {roles.map((role) => {
+        const hexes = hexesForRole(side, role)
+        // Label once per contiguous zone: use the hex nearest the zone's centroid, pushed to the board edge.
+        const pts = hexes.map(hexToWorld)
+        const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length
+        const groups = role === 'WIDE' || role === 'SLOT' || role === 'NICKEL' ? [pts.filter((p) => p[1] < 0), pts.filter((p) => p[1] > 0)] : [pts]
+        return groups.map((g, i) => {
+          if (!g.length) return null
+          const gz = g.reduce((s, p) => s + p[1], 0) / g.length
+          return (
+            <mesh key={`${role}${i}`} position={[cx + 1.6, 0.2, gz]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]}>
+              <planeGeometry args={[4.2, 1.05]} />
+              <meshBasicMaterial map={roleLabelTexture(ROLE_LABELS[role], ROLE_COLORS[role])} transparent depthWrite={false} toneMapped={false} />
+            </mesh>
+          )
+        })
+      })}
+    </group>
+  )
+}
+
+type DragState = { id: string; from: 'board' | 'bench'; startX: number; startY: number; active: boolean; world: THREE.Vector3 }
+
+function ActorNode({
+  instanceId,
+  coach,
+  team,
+  target,
+  outlines,
+  drag,
+  onDown,
+  highlight,
+  readOnly,
+}: {
+  readOnly: boolean
+  instanceId: string
+  coach: CoachState
+  team: TeamColors
+  target: [number, number]
+  outlines: boolean
+  drag: React.MutableRefObject<DragState | null>
+  onDown: (e: ThreeEvent<PointerEvent>, id: string) => void
+  highlight: string | null
+}) {
+  const inst = coach.board.roster.find((r) => r.instanceId === instanceId)!
+  const { definitionId, stars } = inst
+  const actor = useMemo(() => new AthleteActor(optionsForInstance({ instanceId, definitionId, stars }, team)), [instanceId, definitionId, stars, team])
+  const spawn = useRef(target)
+  useEffect(() => {
+    actor.setPosition(spawn.current[0], spawn.current[1])
+    actor.setHeading(0)
+    actor.object.scale.setScalar(PREP_SCALE)
+    return () => actor.dispose()
+  }, [actor])
+  useEffect(() => actor.setOutlines(outlines), [actor, outlines])
+  useEffect(() => actor.setHighlight(highlight !== null, highlight ?? undefined), [actor, highlight])
+
+  useFrame((_, dt) => {
+    const d = drag.current
+    const o = actor.object.position
+    if (d && d.active && d.id === instanceId) {
+      o.lerp(new THREE.Vector3(d.world.x, 1.2, d.world.z), Math.min(1, dt * 20))
+    } else {
+      const k = Math.min(1, dt * 10)
+      o.x += (target[0] - o.x) * k
+      o.z += (target[1] - o.z) * k
+      o.y += (0 - o.y) * k
+    }
+    actor.update(IDLE, dt)
+  })
+
+  return (
+    <primitive
+      object={actor.object}
+      onPointerDown={(e: ThreeEvent<PointerEvent>) => onDown(e, instanceId)}
+      onPointerOver={(e: ThreeEvent<PointerEvent>) => {
+        e.stopPropagation()
+        document.body.style.cursor = readOnly ? 'help' : 'grab'
+        setUi({ hover: { kind: 'instance', instanceId, coachId: coach.id, x: e.nativeEvent.clientX, y: e.nativeEvent.clientY } })
+      }}
+      onPointerOut={() => {
+        document.body.style.cursor = ''
+        const h = getUi().hover
+        if (h?.kind === 'instance' && h.instanceId === instanceId) setUi({ hover: null })
+      }}
+    />
+  )
+}
+
+function WalkOnGhosts({ coach, side }: { coach: CoachState; side: Side }) {
+  const ghosts = useMemo(() => buildLineup(coach, side, teamModsFor(coach.board, side, {})).filter((u) => u.definitionId === null), [coach, side])
+  return (
+    <group>
+      {ghosts.map((g) => {
+        const [x, z] = hexToWorld(g.hex)
+        return (
+          <group key={g.uid} position={[x, 0, z]}>
+            <mesh position-y={1.1}>
+              <capsuleGeometry args={[0.55, 1.1, 4, 10]} />
+              <meshBasicMaterial color="#c8cbe0" transparent opacity={0.22} depthWrite={false} />
+            </mesh>
+            <mesh position={[0, 2.5, 0]} rotation-y={-Math.PI / 2}>
+              <planeGeometry args={[2.6, 0.65]} />
+              <meshBasicMaterial map={roleLabelTexture(`walk-on ${g.position}`, '#c8cbe0')} transparent depthWrite={false} />
+            </mesh>
+          </group>
+        )
+      })}
+    </group>
+  )
+}
+
+/** Prep-phase board: hex tiles for one side, placed athletes, walk-on ghosts and the bench row. */
+export function PrepBoard({
+  coach,
+  side,
+  selectedId,
+  actions,
+  team,
+  outlines,
+  readOnly = false,
+}: {
+  coach: CoachState
+  side: Side
+  selectedId: string | null
+  actions: PrepActions
+  team: TeamColors
+  outlines: boolean
+  readOnly?: boolean
+}) {
+  const drag = useRef<DragState | null>(null)
+  const { gl, camera } = useThree()
+  const hoverHex = useRef<Hex | null>(null)
+  const [, force] = useReducer((n: number) => n + 1, 0)
+  const bench = benchOf(coach.board)
+  const placed = Object.entries(coach.board[side])
+  const cap = boardSizeForLevel(coach.level)
+  const full = placed.length >= cap
+
+  const targets = new Map<string, [number, number]>()
+  for (const [id, hex] of placed) targets.set(id, hexToWorld(hex))
+  bench.forEach((b, i) => targets.set(b.instanceId, benchSlotToWorld(i)))
+  // Athletes on the other side's board only are not shown on this board.
+  const visible = [...placed.map(([id]) => id), ...bench.map((b) => b.instanceId)]
+
+  const onDown = (e: ThreeEvent<PointerEvent>, id: string) => {
+    e.stopPropagation()
+    if (readOnly) return
+    const from = id in coach.board[side] ? 'board' : 'bench'
+    drag.current = { id, from, startX: e.nativeEvent.clientX, startY: e.nativeEvent.clientY, active: false, world: e.point.clone() }
+  }
+
+  useEffect(() => {
+    const el = gl.domElement
+    const ray = new THREE.Raycaster()
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+    const hit = new THREE.Vector3()
+    const ndc = new THREE.Vector2()
+    const move = (ev: PointerEvent) => {
+      const d = drag.current
+      if (!d) return
+      if (!d.active && Math.hypot(ev.clientX - d.startX, ev.clientY - d.startY) > 6) {
+        d.active = true
+        setUi({ dragging: d.id, hover: null })
+        document.body.style.cursor = 'grabbing'
+      }
+      if (!d.active) return
+      const rect = el.getBoundingClientRect()
+      ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1)
+      ray.setFromCamera(ndc, camera)
+      if (ray.ray.intersectPlane(plane, hit)) d.world.copy(hit)
+      const nh = nearestHex(hit.x, hit.z)
+      const changed = (nh?.col ?? -1) !== (hoverHex.current?.col ?? -1) || (nh?.row ?? -1) !== (hoverHex.current?.row ?? -1)
+      hoverHex.current = nh
+      const overShop = !!document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-shop-drop]')
+      if (overShop !== getUi().overShop) setUi({ overShop })
+      if (changed) force()
+    }
+    const up = (ev: PointerEvent) => {
+      const d = drag.current
+      drag.current = null
+      document.body.style.cursor = ''
+      if (!d) return
+      if (!d.active) {
+        actions.select(d.id)
+        return
+      }
+      setUi({ dragging: null, overShop: false })
+      hoverHex.current = null
+      force()
+      if (document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-shop-drop]')) {
+        actions.sell(d.id)
+        return
+      }
+      const nh = nearestHex(d.world.x, d.world.z)
+      if (nh) {
+        actions.place(side, d.id, nh)
+        return
+      }
+      if (d.from === 'board' && nearestBenchSlot(d.world.x, d.world.z) !== null) actions.unplace(side, d.id)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+  }, [gl, camera, actions, side, coach])
+
+  const dragId = drag.current?.active ? drag.current.id : null
+  const tileState = (h: Hex): 'idle' | 'target' | 'blocked' | 'selected' => {
+    const hv = hoverHex.current
+    const occupied = instanceAt(coach.board, side, h)
+    if (hv && hv.col === h.col && hv.row === h.row && dragId) {
+      const moving = dragId in coach.board[side]
+      return !moving && full && !occupied ? 'blocked' : 'target'
+    }
+    if (selectedId && !occupied && !full) return 'selected'
+    return 'idle'
+  }
+
+  const fitColor = (id: string): string | null => {
+    if (selectedId === id) return '#ffe066'
+    const hex = coach.board[side][id]
+    if (!hex) return null
+    const inst = coach.board.roster.find((r) => r.instanceId === id)
+    const def = inst && ATHLETE_BY_ID[inst.definitionId]
+    if (!def) return null
+    const f = fitLabel(roleFit(def, roleForHex(side, hex)))
+    return f === 'Poor' ? '#ff5a5a' : null
+  }
+
+  return (
+    <group>
+      {allHexes().map((h) => (
+        <HexTile
+          key={`${h.col},${h.row}`}
+          side={side}
+          hex={h}
+          state={tileState(h)}
+          onClick={() => {
+            if (!readOnly && selectedId) actions.place(side, selectedId, h)
+          }}
+        />
+      ))}
+      <RoleLabels side={side} />
+      <WalkOnGhosts coach={coach} side={side} />
+      {/* Bench pads */}
+      {Array.from({ length: RULES.benchSize }, (_, i) => {
+        const [x, z] = benchSlotToWorld(i)
+        return (
+          <mesh key={i} position={[x, 0.06, z]} rotation-x={-Math.PI / 2} name={`bench-${i}`}>
+            <circleGeometry args={[1.25, 24]} />
+            <meshBasicMaterial color="#1b1830" transparent opacity={0.55} depthWrite={false} />
+          </mesh>
+        )
+      })}
+      {visible.map((id) => (
+        <ActorNode key={id} instanceId={id} coach={coach} team={team} target={targets.get(id)!} outlines={outlines} drag={drag} onDown={onDown} highlight={fitColor(id)} readOnly={readOnly} />
+      ))}
+    </group>
+  )
+}

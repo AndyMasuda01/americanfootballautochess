@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { getTestFlags, humanCoach, initHumanMatch, type MatchControllerState } from '../app/matchController.ts'
+import { matchReducer, type MatchAction } from '../app/matchReducer.ts'
+import { clearSave, loadMatch, saveMatch } from '../app/save.ts'
+import { ArenaScene } from '../arena/ArenaScene.tsx'
+import type { CombatInfo } from '../arena/CombatDirector.tsx'
+import { FxBus } from '../arena/fxBus.ts'
+import type { ScoreboardData } from '../arena/Stadium.tsx'
+import { playSound, stopCrowd } from '../audio/sfx.ts'
+import { AthleteTooltip } from './AthleteTooltip.tsx'
+import { CombatHud, CombatLog, PlayerList, Synergies, TipCard, TopBar } from './hud/Panels.tsx'
+import { PlayCallChips, PlayCallerDrawer } from './hud/PlayCaller.tsx'
+import { ShopBar } from './hud/ShopBar.tsx'
+import { PauseMenu, ResultsModal, RoundSummaryModal, SettingsModal } from './Modals.tsx'
+import { getUi, setUi, useUi } from './uiStore.ts'
+
+declare global {
+  interface Window {
+    __gridiron?: { getState: () => MatchControllerState; dispatch: (a: MatchAction) => void }
+  }
+}
+
+function initialState(): MatchControllerState {
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('resume') === '1') {
+    const saved = loadMatch()
+    if (saved) return saved
+  }
+  const flags = getTestFlags()
+  return initHumanMatch(flags.seed ?? Math.floor(Math.random() * 1e9), flags, Date.now())
+}
+
+function FlashOverlay({ bus }: { bus: FxBus }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(
+    () =>
+      bus.on((e) => {
+        const el = ref.current
+        if (e.type !== 'flash' || !el) return
+        el.style.background = `radial-gradient(circle, ${e.color} 0%, transparent 70%)`
+        el.classList.remove('is-on')
+        void el.offsetWidth
+        el.classList.add('is-on')
+      }),
+    [bus],
+  )
+  return <div ref={ref} className="flash" />
+}
+
+export default function MatchPage() {
+  const [state, rawDispatch] = useReducer(matchReducer, undefined, initialState)
+  const navigate = useNavigate()
+  const stateRef = useRef(state)
+  useEffect(() => {
+    stateRef.current = state
+  }, [state])
+  const dispatch = useCallback((a: MatchAction) => rawDispatch(a), [])
+  const bus = useMemo(() => new FxBus(), [])
+  const [latestCombatInfo, setCombatInfo] = useState<CombatInfo | null>(null)
+  const combatInfo = state.phase === 'combat' ? latestCombatInfo : null
+  const paused = useUi((s) => s.paused)
+  const settingsOpen = useUi((s) => s.settingsOpen)
+  const playCallerOpen = useUi((s) => s.playCallerOpen)
+  const human = humanCoach(state)
+
+  useEffect(() => {
+    window.__gridiron = { getState: () => stateRef.current, dispatch }
+    return () => {
+      delete window.__gridiron
+    }
+  }, [dispatch])
+
+  // Soft prep timer (paused time is added back so the clock freezes).
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (getUi().paused || getUi().settingsOpen) dispatch({ type: 'pauseExtend', ms: 250 })
+      else dispatch({ type: 'tick', now: Date.now() })
+    }, 250)
+    return () => clearInterval(id)
+  }, [dispatch])
+
+  // Autosave at prep; a finished match clears the save.
+  useEffect(() => {
+    if (state.phase === 'prep') saveMatch(state)
+    if (state.phase === 'finished') clearSave()
+  }, [state])
+
+  useEffect(() => {
+    if (state.phase !== 'prep') setUi({ scoutingId: null, playCallerOpen: false, hover: null })
+    if (state.phase === 'roundSummary' || state.phase === 'finished') stopCrowd()
+    if (state.phase === 'combat') playSound('whistle')
+  }, [state.phase])
+
+  // Shop/economy sounds from state diffs.
+  const prev = useRef(state)
+  useEffect(() => {
+    const a = humanCoach(prev.current)
+    const b = humanCoach(state)
+    if (state.roundMerges.length > prev.current.roundMerges.length) playSound('merge')
+    else if (b.board.roster.length > a.board.roster.length) playSound('buy')
+    else if (b.board.roster.length < a.board.roster.length) playSound('sell')
+    if (b.level > a.level) playSound('levelUp')
+    if (state.shop.rerollCount > prev.current.shop.rerollCount) playSound('reroll')
+    if (state.match.round > prev.current.match.round && b.gold > a.gold) playSound('coin')
+    prev.current = state
+  }, [state])
+
+  // Leaving mid-match asks first (progress is saved at each prep phase).
+  useEffect(() => {
+    if (state.phase === 'finished') return
+    const h = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [state.phase])
+
+  // Hotkeys.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement) return
+      const s = stateRef.current
+      const ui = getUi()
+      if (e.key === 'Escape') {
+        if (ui.settingsOpen) setUi({ settingsOpen: false })
+        else if (ui.playCallerOpen) setUi({ playCallerOpen: false })
+        else setUi({ paused: !ui.paused })
+        e.preventDefault()
+        return
+      }
+      if (ui.paused || ui.settingsOpen) return
+      const k = e.key.toLowerCase()
+      if (k === ' ' || e.code === 'Space') {
+        e.preventDefault()
+        if (s.phase === 'prep') dispatch({ type: 'ready' })
+        else if (s.phase === 'roundSummary') dispatch({ type: 'continue', now: Date.now() })
+        return
+      }
+      if (s.phase !== 'prep') return
+      if (k === 'd') dispatch({ type: 'reroll' })
+      else if (k === 'f') dispatch({ type: 'buyXp' })
+      else if (k === 'tab') {
+        e.preventDefault()
+        dispatch({ type: 'setSide', side: s.placementSide === 'offense' ? 'defense' : 'offense' })
+      } else if (k === 'e') {
+        const h = ui.hover
+        if (h?.kind === 'instance' && h.coachId === s.humanId) {
+          dispatch({ type: 'sell', instanceId: h.instanceId })
+          setUi({ hover: null })
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [dispatch])
+
+  const opponentName = state.combat?.opponentName ?? ''
+  const scoreboard = useMemo<ScoreboardData>(() => {
+    if (combatInfo && state.combat) {
+      const first = state.combat.humanSeries
+      const p = combatInfo.points
+      const humanOff = combatInfo.step === 'human-offense'
+      const you = humanOff ? p.offense : first.offensePoints + p.defense
+      const opp = humanOff ? p.defense : first.defensePoints + p.offense
+      const ord = ['', '1ST', '2ND', '3RD', '4TH'][combatInfo.down] ?? ''
+      return {
+        home: human.displayName,
+        away: opponentName,
+        homeScore: you,
+        awayScore: opp,
+        down: `${ord} & ${Math.max(1, Math.round(combatInfo.toGo))}`,
+        clock: `PLAY ${combatInfo.playIndex + 1}`,
+      }
+    }
+    return { home: human.displayName, away: 'LOBBY', homeScore: human.hp, awayScore: state.match.round, down: 'HP • ROUND', clock: state.phase === 'prep' ? 'PREP' : '' }
+  }, [combatInfo, human, opponentName, state.combat, state.match.round, state.phase])
+
+  const leave = () => {
+    setUi({ paused: false })
+    stopCrowd()
+    navigate('/')
+  }
+
+  const inPrep = state.phase === 'prep'
+  const scoutingId = useUi((s) => s.scoutingId)
+  const scouted = scoutingId ? state.match.coaches.find((c) => c.id === scoutingId) : null
+
+  return (
+    <div className="match" data-testid="match" data-phase={state.phase}>
+      <ArenaScene state={state} dispatch={dispatch} bus={bus} paused={paused || settingsOpen} scoreboard={scoreboard} onCombatInfo={setCombatInfo} />
+      <FlashOverlay bus={bus} />
+      <div className="hud">
+        {inPrep && (
+          <>
+            <TopBar state={state} dispatch={dispatch} paused={paused} />
+            <Synergies coach={scouted ?? human} side={state.placementSide} />
+            <PlayCallChips coach={human} onOpen={() => setUi({ playCallerOpen: true })} />
+            <ShopBar coach={human} shop={state.shop} dispatch={dispatch} disabled={!!scouted} />
+            {state.message && (
+              <div className="toast panel" key={state.message} data-testid="message">
+                {state.message}
+              </div>
+            )}
+            <TipCard round={state.match.round} />
+            {scouted && (
+              <div className="scout-banner panel" data-testid="scout-banner">
+                Scouting {scouted.displayName} ({state.placementSide}) • click them again to return
+              </div>
+            )}
+            {playCallerOpen && <PlayCallerDrawer coach={human} side={state.placementSide} dispatch={dispatch} />}
+          </>
+        )}
+        {state.phase !== 'combat' && <PlayerList state={state} opponentId={null} />}
+        {state.phase === 'combat' && <CombatHud info={combatInfo} dispatch={dispatch} />}
+        {inPrep && !playCallerOpen && <CombatLog log={state.log} />}
+        <AthleteTooltip coaches={state.match.coaches} side={state.placementSide} units={combatInfo?.units} />
+      </div>
+      {state.phase === 'roundSummary' && state.summary && <RoundSummaryModal summary={state.summary} humanId={state.humanId} onContinue={() => dispatch({ type: 'continue', now: Date.now() })} />}
+      {state.phase === 'finished' && (
+        <ResultsModal
+          state={state}
+          onMenu={leave}
+          onAgain={() => dispatch({ type: 'new', seed: Math.floor(Math.random() * 1e9), flags: state.testFlags, now: Date.now() })}
+        />
+      )}
+      {paused && !settingsOpen && <PauseMenu onLeave={leave} />}
+      {settingsOpen && <SettingsModal onClose={() => setUi({ settingsOpen: false })} />}
+    </div>
+  )
+}
