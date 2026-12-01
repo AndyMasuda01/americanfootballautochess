@@ -153,6 +153,7 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
           team={teamFor(boardCoach.id, human.id).home}
           outlines={preset.outlines}
           readOnly={boardCoach !== human}
+          mirrored={boardCoach !== human}
         />
       )}
       {combat && kits && (

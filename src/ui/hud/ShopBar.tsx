@@ -51,7 +51,7 @@ function OddsStrip({ level }: { level: number }) {
   )
 }
 
-export function ShopBar({ coach, shop, dispatch, disabled }: { coach: CoachState; shop: ShopState; dispatch: (a: MatchAction) => void; disabled: boolean }) {
+export function ShopBar({ coach, shop, dispatch, disabled = false }: { coach: CoachState; shop: ShopState; dispatch: (a: MatchAction) => void; disabled?: boolean }) {
   const overShop = useUi((s) => s.overShop)
   const dragging = useUi((s) => s.dragging)
   const need = xpToNext(coach.level)

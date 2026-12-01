@@ -203,8 +203,8 @@ export default function MatchPage() {
           <>
             <TopBar state={state} dispatch={dispatch} paused={paused} />
             <Synergies coach={scouted ?? human} side={state.placementSide} />
-            <PlayCallChips coach={human} onOpen={() => setUi({ playCallerOpen: true })} />
-            <ShopBar coach={human} shop={state.shop} dispatch={dispatch} disabled={!!scouted} />
+            {!scouted && <PlayCallChips coach={human} onOpen={() => setUi({ playCallerOpen: true })} />}
+            {!scouted && <ShopBar coach={human} shop={state.shop} dispatch={dispatch} />}
             {state.message && (
               <div className="toast panel" key={state.message} data-testid="message">
                 {state.message}
@@ -216,7 +216,7 @@ export default function MatchPage() {
                 Scouting {scouted.displayName} ({state.placementSide}) • click them again to return
               </div>
             )}
-            {playCallerOpen && <PlayCallerDrawer coach={human} side={state.placementSide} dispatch={dispatch} />}
+            {playCallerOpen && !scouted && <PlayCallerDrawer coach={human} side={state.placementSide} dispatch={dispatch} />}
           </>
         )}
         {inPrep && state.passiveOffer && !paused && !settingsOpen && <PassiveOfferModal offer={state.passiveOffer} owned={human.passives} dispatch={dispatch} />}

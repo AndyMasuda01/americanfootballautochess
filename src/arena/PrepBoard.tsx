@@ -12,7 +12,7 @@ import type { CoachState, Hex, Role, Side } from '../sim/types.ts'
 import { ATHLETE_BY_ID } from '../data/athletes.ts'
 import { optionsForInstance } from './athlete/actorFactory.ts'
 import { AthleteActor } from './athlete/AthleteActor.ts'
-import { benchSlotToWorld, HEX_RADIUS, hexToWorld, nearestBenchSlot, nearestHex } from './coords.ts'
+import { benchSlotToWorld, HEX_RADIUS, hexToWorld, mirrorBoardPoint, nearestBenchSlot, nearestHex } from './coords.ts'
 import { getUi, setUi } from '../ui/uiStore.ts'
 
 export const ROLE_COLORS: Record<Role, string> = {
@@ -66,9 +66,14 @@ function roleLabelTexture(text: string, color: string): THREE.CanvasTexture {
 const hexGeo = new THREE.CylinderGeometry(HEX_RADIUS * 0.93, HEX_RADIUS * 0.93, 0.14, 6)
 const hexRimGeo = new THREE.RingGeometry(HEX_RADIUS * 0.86, HEX_RADIUS * 0.95, 6)
 
-function HexTile({ side, hex, state, onClick }: { side: Side; hex: Hex; state: 'idle' | 'target' | 'blocked' | 'selected'; onClick: () => void }) {
-  const role = roleForHex(side, hex)
+function boardPoint(hex: Hex, mirrored: boolean): [number, number] {
   const [x, z] = hexToWorld(hex)
+  return mirrored ? mirrorBoardPoint(x, z) : [x, z]
+}
+
+function HexTile({ side, hex, state, onClick, mirrored }: { side: Side; hex: Hex; state: 'idle' | 'target' | 'blocked' | 'selected'; onClick: () => void; mirrored: boolean }) {
+  const role = roleForHex(side, hex)
+  const [x, z] = boardPoint(hex, mirrored)
   const color = ROLE_COLORS[role]
   const emissive = state === 'target' ? 0.9 : state === 'selected' ? 0.6 : 0.15
   return (
@@ -83,21 +88,23 @@ function HexTile({ side, hex, state, onClick }: { side: Side; hex: Hex; state: '
   )
 }
 
-function RoleLabels({ side }: { side: Side }) {
+function RoleLabels({ side, mirrored }: { side: Side; mirrored: boolean }) {
   const roles: Role[] = side === 'offense' ? ['LINE', 'SLOT', 'WIDE', 'POCKET', 'BACK'] : ['FRONT', 'BOX', 'NICKEL', 'CORNER', 'DEEP']
+  // Mirrored boards face the camera; flip the label yaw so the text still reads upright.
+  const rot: [number, number, number] = mirrored ? [-Math.PI / 2, Math.PI, Math.PI / 2] : [-Math.PI / 2, 0, -Math.PI / 2]
   return (
     <group>
       {roles.map((role) => {
         const hexes = hexesForRole(side, role)
         // Label once per contiguous zone: use the hex nearest the zone's centroid, pushed to the board edge.
-        const pts = hexes.map(hexToWorld)
+        const pts = hexes.map((h) => boardPoint(h, mirrored))
         const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length
         const groups = role === 'WIDE' || role === 'SLOT' || role === 'NICKEL' ? [pts.filter((p) => p[1] < 0), pts.filter((p) => p[1] > 0)] : [pts]
         return groups.map((g, i) => {
           if (!g.length) return null
           const gz = g.reduce((s, p) => s + p[1], 0) / g.length
           return (
-            <mesh key={`${role}${i}`} position={[cx + 1.6, 0.2, gz]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]}>
+            <mesh key={`${role}${i}`} position={[cx + (mirrored ? -1.6 : 1.6), 0.2, gz]} rotation={rot}>
               <planeGeometry args={[4.2, 1.05]} />
               <meshBasicMaterial map={roleLabelTexture(ROLE_LABELS[role], ROLE_COLORS[role])} transparent depthWrite={false} toneMapped={false} />
             </mesh>
@@ -120,6 +127,7 @@ function ActorNode({
   onDown,
   highlight,
   readOnly,
+  facing,
 }: {
   readOnly: boolean
   instanceId: string
@@ -130,6 +138,7 @@ function ActorNode({
   drag: React.MutableRefObject<DragState | null>
   onDown: (e: ThreeEvent<PointerEvent>, id: string) => void
   highlight: string | null
+  facing: number
 }) {
   const inst = coach.board.roster.find((r) => r.instanceId === instanceId)!
   const { definitionId, stars } = inst
@@ -137,10 +146,10 @@ function ActorNode({
   const spawn = useRef(target)
   useEffect(() => {
     actor.setPosition(spawn.current[0], spawn.current[1])
-    actor.setHeading(0)
+    actor.setHeading(facing)
     actor.object.scale.setScalar(PREP_SCALE)
     return () => actor.dispose()
-  }, [actor])
+  }, [actor, facing])
   useEffect(() => actor.setOutlines(outlines), [actor, outlines])
   useEffect(() => actor.setHighlight(highlight !== null, highlight ?? undefined), [actor, highlight])
 
@@ -176,19 +185,19 @@ function ActorNode({
   )
 }
 
-function WalkOnGhosts({ coach, side }: { coach: CoachState; side: Side }) {
+function WalkOnGhosts({ coach, side, mirrored }: { coach: CoachState; side: Side; mirrored: boolean }) {
   const ghosts = useMemo(() => buildLineup(coach, side, teamModsFor(coach.board, side, {}, passiveTotals(coach))).filter((u) => u.definitionId === null), [coach, side])
   return (
     <group>
       {ghosts.map((g) => {
-        const [x, z] = hexToWorld(g.hex)
+        const [x, z] = boardPoint(g.hex, mirrored)
         return (
           <group key={g.uid} position={[x, 0, z]}>
             <mesh position-y={1.1}>
               <capsuleGeometry args={[0.55, 1.1, 4, 10]} />
               <meshBasicMaterial color="#c8cbe0" transparent opacity={0.22} depthWrite={false} />
             </mesh>
-            <mesh position={[0, 2.5, 0]} rotation-y={-Math.PI / 2}>
+            <mesh position={[0, 2.5, 0]} rotation-y={mirrored ? Math.PI / 2 : -Math.PI / 2}>
               <planeGeometry args={[2.6, 0.65]} />
               <meshBasicMaterial map={roleLabelTexture(`walk-on ${g.position}`, '#c8cbe0')} transparent depthWrite={false} />
             </mesh>
@@ -208,6 +217,8 @@ export function PrepBoard({
   team,
   outlines,
   readOnly = false,
+  /** Scouted boards face the camera (180°), matching how that team faces you in combat. */
+  mirrored = false,
 }: {
   coach: CoachState
   side: Side
@@ -216,6 +227,7 @@ export function PrepBoard({
   team: TeamColors
   outlines: boolean
   readOnly?: boolean
+  mirrored?: boolean
 }) {
   const drag = useRef<DragState | null>(null)
   const { gl, camera } = useThree()
@@ -225,10 +237,14 @@ export function PrepBoard({
   const placed = Object.entries(coach.board[side])
   const cap = boardCap(coach)
   const full = placed.length >= cap
+  const facing = mirrored ? Math.PI : 0
 
   const targets = new Map<string, [number, number]>()
-  for (const [id, hex] of placed) targets.set(id, hexToWorld(hex))
-  bench.forEach((b, i) => targets.set(b.instanceId, benchSlotToWorld(i)))
+  for (const [id, hex] of placed) targets.set(id, boardPoint(hex, mirrored))
+  bench.forEach((b, i) => {
+    const [x, z] = benchSlotToWorld(i)
+    targets.set(b.instanceId, mirrored ? mirrorBoardPoint(x, z) : [x, z])
+  })
   // Athletes on the other side's board only are not shown on this board.
   const visible = [...placed.map(([id]) => id), ...bench.map((b) => b.instanceId)]
 
@@ -327,16 +343,18 @@ export function PrepBoard({
           side={side}
           hex={h}
           state={tileState(h)}
+          mirrored={mirrored}
           onClick={() => {
             if (!readOnly && selectedId) actions.place(side, selectedId, h)
           }}
         />
       ))}
-      <RoleLabels side={side} />
-      <WalkOnGhosts coach={coach} side={side} />
+      <RoleLabels side={side} mirrored={mirrored} />
+      <WalkOnGhosts coach={coach} side={side} mirrored={mirrored} />
       {/* Bench pads */}
       {Array.from({ length: RULES.benchSize }, (_, i) => {
-        const [x, z] = benchSlotToWorld(i)
+        const [bx, bz] = benchSlotToWorld(i)
+        const [x, z] = mirrored ? mirrorBoardPoint(bx, bz) : [bx, bz]
         return (
           <mesh key={i} position={[x, 0.06, z]} rotation-x={-Math.PI / 2} name={`bench-${i}`}>
             <circleGeometry args={[1.25, 24]} />
@@ -345,7 +363,19 @@ export function PrepBoard({
         )
       })}
       {visible.map((id) => (
-        <ActorNode key={id} instanceId={id} coach={coach} team={team} target={targets.get(id)!} outlines={outlines} drag={drag} onDown={onDown} highlight={fitColor(id)} readOnly={readOnly} />
+        <ActorNode
+          key={id}
+          instanceId={id}
+          coach={coach}
+          team={team}
+          target={targets.get(id)!}
+          outlines={outlines}
+          drag={drag}
+          onDown={onDown}
+          highlight={fitColor(id)}
+          readOnly={readOnly}
+          facing={facing}
+        />
       ))}
     </group>
   )

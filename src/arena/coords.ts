@@ -59,6 +59,11 @@ export function benchSlotToWorld(i: number): [number, number] {
   return [x, z]
 }
 
+/** 180° around the board center so a scouted team faces the camera, as they will in combat. */
+export function mirrorBoardPoint(x: number, z: number): [number, number] {
+  return [2 * BOARD_ORIGIN[0] - x, 2 * BOARD_ORIGIN[1] - z]
+}
+
 export function nearestBenchSlot(x: number, z: number): number | null {
   const [bx] = benchSlotToWorld(0)
   if (Math.abs(x - bx) > 2.2) return null
