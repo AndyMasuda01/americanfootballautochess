@@ -15,8 +15,9 @@ describe('athlete art manifest', () => {
       const f = faceDecalUrl(a.artId)
       expect(p, a.id).toBeTruthy()
       expect(f, a.id).toBeTruthy()
-      expect(existsSync(path.join(PUBLIC, p!)), p!).toBe(true)
-      expect(existsSync(path.join(PUBLIC, f!)), f!).toBe(true)
+      expect(p!.startsWith(import.meta.env.BASE_URL), p!).toBe(true)
+      expect(existsSync(path.join(PUBLIC, p!.slice(import.meta.env.BASE_URL.length))), p!).toBe(true)
+      expect(existsSync(path.join(PUBLIC, f!.slice(import.meta.env.BASE_URL.length))), f!).toBe(true)
     }
   })
 
