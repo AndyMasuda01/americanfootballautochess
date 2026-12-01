@@ -99,7 +99,7 @@ function useHpHit(hp: number): number | null {
     prev.current = hp
     if (hp >= before) return
     setLoss(before - hp)
-    const id = window.setTimeout(() => setLoss(null), 1200)
+    const id = window.setTimeout(() => setLoss(null), 2300)
     return () => window.clearTimeout(id)
   }, [hp])
   return loss
