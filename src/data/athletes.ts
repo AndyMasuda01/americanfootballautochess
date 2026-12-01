@@ -26,7 +26,7 @@ function r(speed: number, power: number, hands: number, cover: number, block: nu
 export const ATHLETES: AthleteDefinition[] = [
   // Tier 1 (gray)
   athlete('qb_tad', 'Chip Dalrymple', 'QB', [], 1, 1.0, r(60, 52, 55, 18, 20, 70, 66), ['short_game', 'play_action']),
-  athlete('rb_june', 'June "The Juice" Harrington', 'RB', ['S'], 1, 1.0, r(80, 68, 55, 46, 34, 28, 60), ['power_run', 'short_game']),
+  athlete('rb_june', 'Duke "The Juice" Harrington', 'RB', ['S'], 1, 1.0, r(80, 68, 55, 46, 34, 28, 60), ['power_run', 'short_game'], 'Juice'),
   athlete('wr_lane', 'Velocity Jones', 'WR', ['CB'], 1, 0.95, r(84, 46, 68, 58, 24, 30, 60), ['short_game', 'air_raid']),
   athlete('ol_gus', 'Gus Haverford', 'OL', ['DL'], 1, 0.9, r(42, 78, 38, 28, 82, 18, 40), ['power_run']),
   athlete('dl_moss', 'Moss Brickhouse', 'DL', ['OL'], 1, 0.95, r(56, 80, 30, 34, 68, 18, 42), ['pressure', 'zone_soft'], 'Brickhouse'),
@@ -36,12 +36,12 @@ export const ATHLETES: AthleteDefinition[] = [
 
   // Tier 2 (green)
   athlete('wr_sky', 'Skyy Highsmith-Highsmith', 'WR', ['CB'], 2, 1.15, r(86, 48, 72, 62, 25, 32, 65), ['air_raid', 'short_game']),
-  athlete('te_ivy', 'Ivy Brewster', 'TE', ['LB'], 2, 1.1, r(62, 75, 68, 52, 70, 34, 55), ['power_run', 'short_game']),
-  athlete('ol_ria', 'Ria Wallsworth', 'OL', ['DL'], 2, 1.05, r(44, 82, 39, 29, 86, 19, 41), ['play_action'], 'Wallsworth'),
+  athlete('te_ivy', 'Hank Brewster', 'TE', ['LB'], 2, 1.1, r(62, 75, 68, 52, 70, 34, 55), ['power_run', 'short_game']),
+  athlete('ol_ria', 'Reginald Wallsworth', 'OL', ['DL'], 2, 1.05, r(44, 82, 39, 29, 86, 19, 41), ['play_action'], 'Wallsworth'),
   athlete('dl_nova', 'Hurricane McGillicuddy', 'DL', ['OL'], 2, 1.1, r(62, 85, 34, 36, 72, 20, 43), ['pressure', 'cover2']),
-  athlete('lb_zoe', 'Zoe Delaney', 'LB', ['TE'], 2, 1.15, r(74, 76, 42, 68, 52, 38, 64), ['man_press', 'zone_soft']),
+  athlete('lb_zoe', 'Marcus Delaney', 'LB', ['TE'], 2, 1.15, r(74, 76, 42, 68, 52, 38, 64), ['man_press', 'zone_soft']),
   athlete('cb_pax', 'Pick-Six Pemberton', 'CB', ['WR'], 2, 1.1, r(88, 48, 52, 82, 28, 26, 66), ['zone_soft', 'cover2']),
-  athlete('s_ember', 'Ember Navarro', 'S', ['RB'], 2, 1.05, r(82, 58, 50, 78, 40, 30, 68), ['man_press', 'pressure']),
+  athlete('s_ember', 'Ricky Navarro', 'S', ['RB'], 2, 1.05, r(82, 58, 50, 78, 40, 30, 68), ['man_press', 'pressure']),
 
   // Tier 3 (blue)
   athlete('qb_eli', 'Cannon Armstrong', 'QB', [], 3, 1.4, r(65, 55, 60, 18, 20, 80, 77), ['short_game', 'power_run']),

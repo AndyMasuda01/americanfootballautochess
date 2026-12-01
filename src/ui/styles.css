@@ -122,25 +122,8 @@ button {
   display: grid;
   place-items: center;
   overflow: hidden;
-  background:
-    radial-gradient(ellipse at 50% 120%, #2b8a3e 0%, #14532d 30%, transparent 62%),
-    radial-gradient(ellipse at 20% -10%, #3346a8 0%, transparent 55%),
-    radial-gradient(ellipse at 85% 0%, #7a2d9c 0%, transparent 50%),
-    var(--bg);
-}
-.menu__lights {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(circle at 12% 18%, rgba(255, 248, 210, 0.55) 0, transparent 7%),
-    radial-gradient(circle at 88% 18%, rgba(255, 248, 210, 0.55) 0, transparent 7%);
-  animation: flicker 4s infinite ease-in-out;
-  pointer-events: none;
-}
-@keyframes flicker {
-  50% {
-    opacity: 0.75;
-  }
+  background: #03050f;
+  --horizon: 54%;
 }
 .menu__card {
   position: relative;
@@ -150,6 +133,172 @@ button {
   gap: 1rem;
   padding: 2.2rem 2.8rem;
   text-align: center;
+  background: rgba(9, 11, 32, 0.72);
+  border-color: rgba(255, 207, 74, 0.28);
+  backdrop-filter: blur(10px) saturate(1.2);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 236, 170, 0.18);
+}
+
+/* Stadium backdrop: every layer is decorative and ignores the pointer. */
+.stadium,
+.stadium * {
+  position: absolute;
+  pointer-events: none;
+}
+.stadium {
+  inset: 0;
+  overflow: hidden;
+}
+.stadium__sky {
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 38% at 50% var(--horizon), rgba(140, 170, 255, 0.22), transparent 70%),
+    linear-gradient(180deg, #02030a 0%, #070b22 30%, #111a44 var(--horizon), #050817 100%);
+}
+/* Crowd bowl: the rim dips toward the far end zone; dots are fans, flashes and team colors. */
+.stadium__stands {
+  left: -4%;
+  right: -4%;
+  top: calc(var(--horizon) - 30%);
+  height: 30%;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 11px, rgba(2, 4, 14, 0.55) 11px 13px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.32) 0 0.7px, transparent 1.3px) 0 0 / 11px 13px,
+    radial-gradient(circle, rgba(255, 255, 255, 0.22) 0 0.7px, transparent 1.3px) 6px 4px / 17px 13px,
+    radial-gradient(ellipse 1.6px 2.2px, rgba(255, 106, 90, 0.42) 0 60%, transparent 100%) 3px 2px / 23px 13px,
+    radial-gradient(ellipse 1.6px 2.2px, rgba(90, 150, 255, 0.42) 0 60%, transparent 100%) 14px 8px / 19px 13px,
+    radial-gradient(ellipse 1.6px 2.2px, rgba(255, 214, 120, 0.32) 0 60%, transparent 100%) 9px 5px / 31px 13px,
+    radial-gradient(ellipse 50% 80% at 50% 100%, rgba(90, 110, 190, 0.35), transparent 70%),
+    linear-gradient(180deg, #080c22 0%, #141c42 60%, #222b5a 100%);
+  -webkit-mask-image: radial-gradient(ellipse 58% 62% at 50% 0%, transparent 97%, #000 100%);
+  mask-image: radial-gradient(ellipse 58% 62% at 50% 0%, transparent 97%, #000 100%);
+}
+.stadium__stands::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle, #fff 0 1px, transparent 2.4px) 0 0 / 89px 39px,
+    radial-gradient(circle, #fff 0 0.8px, transparent 2px) 41px 17px / 127px 52px;
+  animation: stadium-flashes 2.6s steps(2) infinite;
+  opacity: 0.6;
+}
+@keyframes stadium-flashes {
+  50% {
+    background-position:
+      37px 21px,
+      7px 43px;
+  }
+}
+/* LED ribbon board on the wall at the back of the end zone. */
+.stadium__ribbon {
+  left: 0;
+  right: 0;
+  top: calc(var(--horizon) - 10px);
+  height: 10px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.35), transparent 40%, rgba(0, 0, 0, 0.35)),
+    linear-gradient(90deg, var(--home), var(--gold), var(--away), var(--gold), var(--home)) 0 0 / 50% 100%;
+  box-shadow:
+    0 0 18px rgba(255, 207, 74, 0.45),
+    0 3px 0 #05070f;
+  animation: stadium-ribbon 14s linear infinite;
+}
+@keyframes stadium-ribbon {
+  to {
+    background-position:
+      0 0,
+      100% 0;
+  }
+}
+/* The turf is one plane tipped back toward the horizon; its far edge sits under the ribbon board. */
+.stadium__field {
+  left: 0;
+  right: 0;
+  top: var(--horizon);
+  bottom: 0;
+  overflow: hidden;
+  perspective: 420px;
+  perspective-origin: 50% 0;
+}
+.stadium__turf {
+  left: 50%;
+  top: 0;
+  width: 64vw;
+  height: 400px;
+  margin-left: -32vw;
+  transform-origin: 50% 0;
+  transform: rotateX(76deg);
+  border-left: 3px solid rgba(255, 255, 255, 0.85);
+  border-right: 3px solid rgba(255, 255, 255, 0.85);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.7) 0 0.8px, transparent 0.8px) 38% 0 / 1.2% 4px repeat-y,
+    linear-gradient(180deg, rgba(255, 255, 255, 0.7) 0 0.8px, transparent 0.8px) 62% 0 / 1.2% 4px repeat-y,
+    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0 1px, transparent 1px 20px),
+    radial-gradient(ellipse 60% 50% at 50% 70%, rgba(255, 250, 220, 0.12), transparent 70%),
+    repeating-linear-gradient(180deg, #1f7d3b 0 20px, #1a6c33 20px 40px);
+  box-shadow: 0 0 0 60vw #0f4422;
+}
+/* Light banks with their beams raking down onto the field. */
+.stadium__bank {
+  top: 7%;
+  width: 15vw;
+  height: 5.2vw;
+}
+.stadium__bank--l {
+  left: 5%;
+  transform: rotate(-6deg);
+}
+.stadium__bank--r {
+  right: 5%;
+  transform: rotate(6deg) scaleX(-1);
+}
+.stadium__lamps {
+  inset: 0;
+  border-radius: 4px;
+  background:
+    radial-gradient(circle, #fffdf2 0 32%, rgba(255, 240, 200, 0.7) 44%, transparent 62%) 0 0 / 12.5% 33.4%,
+    #1b2040;
+  box-shadow:
+    0 0 0 3px #10142c,
+    0 0 40px 14px rgba(255, 244, 214, 0.42),
+    0 0 140px 60px rgba(160, 190, 255, 0.16);
+}
+.stadium__lamps::after {
+  content: '';
+  position: absolute;
+  left: 46%;
+  top: 100%;
+  width: 8%;
+  height: 22vh;
+  background: linear-gradient(180deg, #151a36, transparent);
+}
+/* A soft cone from the lamps: conic stops give the edges, the radial mask the falloff (no blur filter). */
+.stadium__beam {
+  left: 50%;
+  top: 50%;
+  width: 75vw;
+  height: 95vh;
+  background: conic-gradient(
+    at 0 0,
+    transparent 0deg 112deg,
+    rgba(255, 246, 220, 0.1) 128deg,
+    rgba(255, 246, 220, 0.13) 136deg,
+    rgba(255, 246, 220, 0.1) 144deg,
+    transparent 160deg
+  );
+  -webkit-mask-image: radial-gradient(circle at 0 0, #000 10%, transparent 85%);
+  mask-image: radial-gradient(circle at 0 0, #000 10%, transparent 85%);
+  mix-blend-mode: screen;
+}
+.stadium__haze {
+  inset: 0;
+  background:
+    linear-gradient(180deg, transparent calc(var(--horizon) - 6%), rgba(170, 195, 255, 0.16) var(--horizon), transparent calc(var(--horizon) + 12%)),
+    radial-gradient(ellipse 85% 75% at 50% 45%, transparent 55%, rgba(0, 0, 6, 0.7) 100%);
 }
 .menu__title {
   margin: 0;
