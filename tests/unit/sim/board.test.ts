@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { arrangeBoards, pickPlayCalls, runPrepPhase } from '../../../src/ai/standardAi.ts'
 import { ATHLETE_BY_ID, ATHLETES } from '../../../src/data/athletes.ts'
 import { RULES } from '../../../src/data/rules.fixture.ts'
-import { benchOf, placeOnHex, removeFromSide, validateBoard } from '../../../src/sim/formation.ts'
+import { benchOf, dedupeRoster, placeOnHex, removeFromSide, uniqueInstanceId, validateBoard } from '../../../src/sim/formation.ts'
 import { allHexes, BOARD_COLS, BOARD_ROWS, fitScale, hexNeighbors, roleFit, roleForHex } from '../../../src/sim/hex.ts'
 import { buyXp, gainXp, shopOddsForLevel } from '../../../src/sim/leveling.ts'
 import { buildLineup } from '../../../src/sim/lineup.ts'
@@ -210,6 +210,49 @@ describe('economy and leveling', () => {
     expect(refreshShopForRound(bought.shop, bought.pool, 3, 12).offers[2]?.offerId).not.toBe(target.offerId)
     const unlocked = toggleOfferLock(shop, target.offerId)
     expect(refreshShopForRound(unlocked, pool, 3, 12).offers[2]?.offerId).not.toBe(target.offerId)
+  })
+
+  it('a second copy bought from a repeated offer id is its own athlete on the bench', () => {
+    const pool = createInitialPool()
+    const shop = initShop(pool, 3, 9)
+    const offer = shop.offers[0]!
+    const first = buyOffer({ ...coachWith([]), gold: 50 }, shop, pool, offer.offerId)
+    if (first.error) throw new Error(first.error)
+    const placed = ok(placeOnHex(first.coach, 'offense', first.instance.instanceId, { col: 3, row: 1 }))
+    // The next round's shop can show the same offer id in the same slot (the bug: both copies shared one id).
+    const again = buyOffer(placed, shop, first.pool, offer.offerId)
+    if (again.error) throw new Error(again.error)
+    const ids = again.coach.board.roster.map((r) => r.instanceId)
+    expect(new Set(ids).size).toBe(2)
+    expect(again.instance.instanceId).not.toBe(first.instance.instanceId)
+    expect(benchOf(again.coach.board).map((r) => r.instanceId)).toEqual([again.instance.instanceId])
+    expect(Object.keys(again.coach.board.offense)).toEqual([first.instance.instanceId])
+  })
+
+  it('offer ids never repeat across rounds and rerolls', () => {
+    const pool = createInitialPool()
+    const coach = { ...coachWith([]), gold: 999 }
+    const seen = new Set<string>()
+    for (let round = 1; round <= 30; round++) {
+      let shop = initShop(pool, 5, (7 * 7 + round * 7919 + 13) >>> 0)
+      for (let k = 0; k <= 6; k++) {
+        for (const o of shop.offers) {
+          expect(seen.has(o!.offerId), `round ${round} reroll ${k}`).toBe(false)
+          seen.add(o!.offerId)
+        }
+        const rolled = rerollShop(coach, shop, pool, (7 * 7 + round * 7919 + 13) >>> 0)
+        if ('error' in rolled) throw new Error(rolled.error)
+        shop = rolled.shop
+      }
+    }
+  })
+
+  it('dedupeRoster splits athletes that share an id, keeping the first on the board', () => {
+    const inst = { instanceId: 'c_wr_lane_offer_1_0', definitionId: 'wr_lane', stars: 1 as const }
+    const board = dedupeRoster({ roster: [inst, { ...inst }], offense: { [inst.instanceId]: { col: 3, row: 1 } }, defense: {} })
+    expect(board.roster.map((r) => r.instanceId)).toEqual(['c_wr_lane_offer_1_0', 'c_wr_lane_offer_1_0_2'])
+    expect(benchOf(board).map((r) => r.instanceId)).toEqual(['c_wr_lane_offer_1_0_2'])
+    expect(uniqueInstanceId(board.roster, 'c_wr_lane_offer_1_0')).toBe('c_wr_lane_offer_1_0_3')
   })
 
   it('a locked offer is dropped once the shared pool runs out of that athlete', () => {

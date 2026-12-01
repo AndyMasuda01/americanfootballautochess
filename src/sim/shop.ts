@@ -1,6 +1,6 @@
 import { ATHLETE_BY_ID, ATHLETES_BY_COST } from '../data/athletes.ts'
 import { RULES } from '../data/rules.fixture.ts'
-import { benchOf } from './formation.ts'
+import { benchOf, uniqueInstanceId } from './formation.ts'
 import { shopOddsForLevel } from './leveling.ts'
 import { mergeAll, wouldUpgradeTo, type MergeEvent } from './merge.ts'
 import { passiveTotals } from './passives.ts'
@@ -130,6 +130,11 @@ export function toggleOfferLock(shop: ShopState, offerId: string): ShopState {
   return { ...shop, offers: shop.offers.map((o) => (o?.offerId === offerId ? { ...o, locked: !o.locked } : o)) }
 }
 
+/** Seed for the n-th reroll of a round's shop. Mixed rather than stepped, so it never equals another round's seed. */
+function rerollSeed(seed: number, n: number): number {
+  return (Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) + Math.imul(n, 0xc2b2ae35)) >>> 0
+}
+
 export function rerollShop(
   coach: CoachState,
   shop: ShopState,
@@ -141,7 +146,7 @@ export function rerollShop(
   return {
     coach: free ? { ...coach, freeRerolls: coach.freeRerolls - 1 } : { ...coach, gold: coach.gold - RULES.rerollCost },
     shop: {
-      offers: keepLockedOffers(shop.offers, createShopOffers(pool, coach.level, seed + (shop.rerollCount + 1) * 7919), pool),
+      offers: keepLockedOffers(shop.offers, createShopOffers(pool, coach.level, rerollSeed(seed, shop.rerollCount + 1)), pool),
       rerollCount: shop.rerollCount + 1,
       locked: shop.locked,
     },
@@ -164,7 +169,7 @@ export function buyOffer(coach: CoachState, shop: ShopState, pool: PoolState, of
   if (!completesMerge && benchOf(coach.board).length >= RULES.benchSize) return { error: 'bench_full' }
 
   const instance: AthleteInstance = {
-    instanceId: `${coach.id}_${offer.athleteDefinitionId}_${offer.offerId}`,
+    instanceId: uniqueInstanceId(coach.board.roster, `${coach.id}_${offer.athleteDefinitionId}_${offer.offerId}`),
     definitionId: offer.athleteDefinitionId,
     stars: 1,
   }

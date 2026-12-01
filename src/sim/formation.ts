@@ -27,6 +27,34 @@ export function instanceAt(board: BoardState, side: Side, hex: Hex): string | nu
   return null
 }
 
+/** `base`, or `base_2`, `base_3`... so no two athletes in a roster share an id (boards key placements by id). */
+export function uniqueInstanceId(roster: AthleteInstance[], base: string): string {
+  const taken = new Set(roster.map((r) => r.instanceId))
+  if (!taken.has(base)) return base
+  let k = 2
+  while (taken.has(`${base}_${k}`)) k++
+  return `${base}_${k}`
+}
+
+/** Renames repeated instance ids (from older saves); the renamed copies start on the bench. */
+export function dedupeRoster(board: BoardState): BoardState {
+  const seen = new Set<string>()
+  let changed = false
+  const roster = board.roster.map((r) => {
+    if (!seen.has(r.instanceId)) {
+      seen.add(r.instanceId)
+      return r
+    }
+    changed = true
+    let k = 2
+    while (seen.has(`${r.instanceId}_${k}`)) k++
+    const instanceId = `${r.instanceId}_${k}`
+    seen.add(instanceId)
+    return { ...r, instanceId }
+  })
+  return changed ? { ...board, roster } : board
+}
+
 export function findInstance(board: BoardState, instanceId: string): AthleteInstance | undefined {
   return board.roster.find((r) => r.instanceId === instanceId)
 }

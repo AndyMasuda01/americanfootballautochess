@@ -1,7 +1,7 @@
 import { ATHLETES_BY_COST } from '../data/athletes.ts'
 import { OVERTIME_ROUND, PASSIVE_BY_ID, PASSIVES, QUARTERS, type PassiveDefinition, type PassiveEffects, type Quarter } from '../data/passives.ts'
 import { RULES } from '../data/rules.fixture.ts'
-import { benchOf } from './formation.ts'
+import { benchOf, uniqueInstanceId } from './formation.ts'
 import { boardSizeForLevel, gainXp } from './leveling.ts'
 import { mergeAll, type MergeEvent } from './merge.ts'
 import { buyFromPool, poolAvailable } from './pool.ts'
@@ -185,7 +185,7 @@ export function pickPassive(coach: CoachState, pool: PoolState, id: string, quar
       }
       if (poolAvailable(nextPool, defId) <= 0) continue
       nextPool = buyFromPool(nextPool, defId)
-      const inst: AthleteInstance = { instanceId: `${coach.id}_${defId}_p${id}_${granted.length}`, definitionId: defId, stars: 1 }
+      const inst: AthleteInstance = { instanceId: uniqueInstanceId(next.board.roster, `${coach.id}_${defId}_p${id}_${granted.length}`), definitionId: defId, stars: 1 }
       next = { ...next, board: { ...next.board, roster: [...next.board.roster, inst] } }
       granted.push(defId)
     }

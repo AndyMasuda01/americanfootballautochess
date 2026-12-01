@@ -1,3 +1,4 @@
+import { dedupeRoster } from '../sim/formation.ts'
 import { SAVE_VERSION, type MatchControllerState } from './matchController.ts'
 
 const KEY = 'gridiron.save.v1'
@@ -26,7 +27,12 @@ export function loadMatch(s: SaveStore | null = store(), now = Date.now()): Matc
   try {
     const parsed = JSON.parse(raw) as { remaining: number | null; state: MatchControllerState }
     if (parsed.state?.version !== SAVE_VERSION || !Array.isArray(parsed.state.match?.coaches)) return null
-    return { ...parsed.state, prepEndsAt: parsed.remaining === null ? null : now + parsed.remaining }
+    const state = parsed.state
+    const coaches = state.match.coaches.map((c) => {
+      const board = dedupeRoster(c.board)
+      return board === c.board ? c : { ...c, board }
+    })
+    return { ...state, match: { ...state.match, coaches }, prepEndsAt: parsed.remaining === null ? null : now + parsed.remaining }
   } catch {
     return null
   }
