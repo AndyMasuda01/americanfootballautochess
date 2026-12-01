@@ -128,14 +128,14 @@ describe('ongoing effects', () => {
     expect(boardCap(withPassives(c, 'practice_squad'))).toBe(boardSizeForLevel(3) + 1)
   })
 
-  it('Run It Up and Bend Don’t Break adjust HP damage; losses still cost at least 1', () => {
+  it('Run It Up and Bend Don’t Break adjust HP damage; a lost round still costs the minimum', () => {
     const a = withPassives(createCoach('a', 'A'), 'run_it_up')
     const b = withPassives(createCoach('b', 'B'), 'bend_dont_break')
     const plain = createCoach('c', 'C')
-    expect(adjustDamage(4, a, plain, true)).toBe(5)
-    expect(adjustDamage(4, plain, b, true)).toBe(3)
-    expect(adjustDamage(2, plain, withPassives(b, 'bend_dont_break'), true)).toBe(1)
-    expect(adjustDamage(1, plain, plain, false)).toBe(1)
+    expect(adjustDamage(16, a, plain, true)).toBe(20)
+    expect(adjustDamage(16, plain, b, true)).toBe(12)
+    expect(adjustDamage(8, plain, withPassives(b, 'bend_dont_break'), true)).toBe(RULES.minWinDamage)
+    expect(adjustDamage(4, plain, plain, false)).toBe(4)
     expect(adjustDamage(0, a, plain, false)).toBe(0)
   })
 
@@ -201,7 +201,7 @@ describe('on-field effects', () => {
       const out = resolveMatchup(a, b, seed, 3)
       const plain = resolveMatchup(createCoach('a', 'A'), b, seed, 3)
       if (out.result.aHpDamage > 0 && plain.result.aHpDamage > 0) {
-        expect(out.result.aHpDamage).toBe(plain.result.aHpDamage + 1)
+        expect(out.result.aHpDamage).toBe(plain.result.aHpDamage + PASSIVE_BY_ID.run_it_up!.effects(1).damageDealt!)
         return
       }
     }

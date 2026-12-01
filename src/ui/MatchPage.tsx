@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getTestFlags, humanCoach, initHumanMatch, type MatchControllerState } from '../app/matchController.ts'
+import { getTestFlags, humanCoach, initHumanMatch, liveRoundScore, type MatchControllerState } from '../app/matchController.ts'
 import { matchReducer, type MatchAction } from '../app/matchReducer.ts'
 import { clearSave, loadMatch, saveMatch } from '../app/save.ts'
 import { ArenaScene } from '../arena/ArenaScene.tsx'
@@ -155,25 +155,21 @@ export default function MatchPage() {
   }, [dispatch])
 
   const opponentName = state.combat?.opponentName ?? ''
+  const liveScore = useMemo(() => (combatInfo && state.combat ? liveRoundScore(state.combat, combatInfo.step, combatInfo.points) : null), [combatInfo, state.combat])
   const scoreboard = useMemo<ScoreboardData>(() => {
-    if (combatInfo && state.combat) {
-      const first = state.combat.humanSeries
-      const p = combatInfo.points
-      const humanOff = combatInfo.step === 'human-offense'
-      const you = humanOff ? p.offense : first.offensePoints + p.defense
-      const opp = humanOff ? p.defense : first.defensePoints + p.offense
+    if (combatInfo && liveScore) {
       const ord = ['', '1ST', '2ND', '3RD', '4TH'][combatInfo.down] ?? ''
       return {
         home: human.displayName,
         away: opponentName,
-        homeScore: you,
-        awayScore: opp,
+        homeScore: liveScore.you,
+        awayScore: liveScore.opp,
         down: `${ord} & ${Math.max(1, Math.round(combatInfo.toGo))}`,
         clock: `PLAY ${combatInfo.playIndex + 1}`,
       }
     }
     return { home: human.displayName, away: 'LOBBY', homeScore: human.hp, awayScore: state.match.round, down: 'HP • ROUND', clock: state.phase === 'prep' ? 'PREP' : '' }
-  }, [combatInfo, human, opponentName, state.combat, state.match.round, state.phase])
+  }, [combatInfo, liveScore, human, opponentName, state.match.round, state.phase])
 
   const leave = () => {
     setUi({ paused: false })
@@ -212,7 +208,7 @@ export default function MatchPage() {
         )}
         {inPrep && state.passiveOffer && !paused && !settingsOpen && <PassiveOfferModal offer={state.passiveOffer} owned={human.passives} dispatch={dispatch} />}
         {state.phase !== 'combat' && <PlayerList state={state} opponentId={null} />}
-        {state.phase === 'combat' && <CombatHud info={combatInfo} dispatch={dispatch} />}
+        {state.phase === 'combat' && <CombatHud info={combatInfo} score={liveScore} dispatch={dispatch} />}
         {inPrep && !playCallerOpen && <CombatLog log={state.log} />}
         <AthleteTooltip coaches={state.match.coaches} side={state.placementSide} units={combatInfo?.units} />
       </div>

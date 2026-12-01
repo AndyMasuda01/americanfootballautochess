@@ -24,7 +24,7 @@ On rounds 1, 5, 9 and 13 a **passive offering** pops up before you can Ready (se
 
 ## Passives (quarter offerings)
 
-The match is split into quarters, and the top bar shows the current one: **Q1** (rounds 1–4), **Q2** (5–8), **Q3** (9–12), **Q4** (13–16), then **OT** from round 17, when the +5 stage damage starts.
+The match is split into quarters, and the top bar shows the current one: **Q1** (rounds 1–4), **Q2** (5–8), **Q3** (9–12), **Q4** (13–16), then **OT** from round 17, when the +20 stage damage starts.
 
 Each quarter opens with an offering popup, TFT augment style:
 
@@ -52,9 +52,9 @@ How offerings work:
 | Film Study | Growth | +1 / 2 / 2 / 2 XP every round; 0 / 2 / 4 / 6 XP now |
 | Rookie Class | Growth | 4 ×2-cost / 3 ×3-cost / 3 ×3-cost / 3 ×4-cost athletes from the pool |
 | Practice Squad | Growth | +1 athlete per board (Q3/Q4 only) |
-| Franchise Tag | Clutch | +4 / 4 / 3 / 2 HP |
-| Bend Don't Break | Clutch | −1 damage from losses, minimum 1 (Q2+) |
-| Run It Up | Clutch | wins deal +1 damage and earn 2 / 2 / 1 / 1 gold |
+| Franchise Tag | Clutch | +16 / 16 / 12 / 8 HP |
+| Bend Don't Break | Clutch | −4 damage from losses, minimum 4 (Q2+) |
+| Run It Up | Clutch | wins deal +4 damage and earn 2 / 2 / 1 / 1 gold |
 | Gunslinger | Offense | +9 Pass, +7 Hands, pass bias |
 | Ground & Pound | Offense | +9 Power, +8 Block, run bias |
 | Two-Minute Drill | Offense | +1 snap per series |
@@ -139,9 +139,11 @@ Calls such as Mesh, Four Verts, Inside Zone, Cover 3, Soft Zone, and Arena Blitz
 
 ## Franchise HP damage
 
-- **Win**: `baseChip` 2 + 1 per 3-point margin + a stage bonus (+1 from round 5, +2 from 9, +3 from 13, +5 from 17).
-- **Tie**: 1 to each coach.
-- Start at 24 HP and are eliminated at 0.
+- **Win**: `baseChip` 8 + 4 per 3-point margin + a stage bonus (+4 from round 5, +8 from 9, +12 from 13, +20 from 17).
+- **Tie**: 4 to each coach.
+- A lost round always costs at least `minWinDamage` 4, even after the loser's damage reduction.
+- Start at 100 HP, like TFT, and are eliminated at 0. Every HP number is the old 24 HP scale times 4 (passives and AI thresholds too), so pacing is unchanged: about 17 rounds per match, first knockout near round 9 (`npm run balance:economy`).
+- During combat the score bug and stadium scoreboard both show the running round score (`liveRoundScore`). The human's series plays first, so its points stay up while the opponent has the ball.
 
 ## The spatial sim
 
@@ -169,7 +171,7 @@ The same seed always yields the same play (`tests/unit/sim/determinism.test.ts`)
   - **Face**: a stylized, hand-drawn canvas face (`faceTexture` in `src/arena/athlete/materials.ts`) set inside the shell. It has cartoon eyes with catchlights, eye black, brows and a mouth for each of three expressions (focused, fierce, grin), and optional stubble or beard in the hair color. The AI-generated portraits are used only on 2D cards.
 - **Crowd audio** (`src/audio/crowd.ts`): real stadium recordings, all CC0 public domain from Freesound. `npm run audio:crowd` (`scripts/process-crowd-audio.ts`) downloads them, then cuts, fades and loudness-normalizes the clips into `public/audio/crowd`. Studio walla gets stadium slap-back echoes.
   - Two looping beds: a murmuring crowd (Viking Stadium, Stavanger) and a full roar (a Big Ten college football game). Excitement crossfades from one to the other, rising in an instant and settling slowly.
-  - Reactions: three cheers (the college stadium erupting on a big play, plus two closer crowds), two groans and a boo. Touchdowns and picks layer the stadium eruption with nearby fans a beat later. Other stinger moments (big catch, sack, ankle-breaker, big hit) get a smaller cheer.
+  - Reactions: three cheers (the college stadium erupting on a big play, plus two closer crowds), two groans (incompletions and drops), a short "awww" for missed field goals, and a boo. Touchdowns and picks layer the stadium eruption with nearby fans a beat later. Other stinger moments (big catch, sack, ankle-breaker, big hit) get a smaller cheer.
   - Sources: "College Football Game" by timmyg62, "Norwegian football match/soccer game ambience" by habbis92, "AF Crowd Cheer / Cheer Clapping / Boo Hiss" by mglennsound, "Crowd Sigh In Disappointment" by ShangusBurger (GameSoundCon 2024 walla), "aww" by phmiller42.
 - **Combat director** (`src/arena/CombatDirector.tsx`):
   - Each play runs huddle → jog to the line → set and cadence → live → whistle → celebration.

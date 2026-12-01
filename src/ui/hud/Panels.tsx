@@ -123,7 +123,7 @@ export function PlayerList({ state, opponentId }: { state: MatchControllerState;
                 {c.streak >= 2 ? ` • 🔥${c.streak}` : c.streak <= -2 ? ` • ❄${-c.streak}` : ''}
                 <PassiveTray passives={c.passives} small />
               </div>
-              <div className={`hpbar${c.hp <= 8 ? ' is-low' : ''}`}>
+              <div className={`hpbar${c.hp <= 32 ? ' is-low' : ''}`}>
                 <div style={{ width: `${Math.min(100, (Math.max(0, c.hp) / RULES.hpStarting) * 100)}%` }} />
               </div>
             </span>
@@ -180,10 +180,12 @@ export function Synergies({ coach, side }: { coach: CoachState; side: Side }) {
 
 const SPEEDS: PlaybackSpeed[] = [1, 2, 4]
 
-export function CombatHud({ info, dispatch }: { info: CombatInfo | null; dispatch: (a: MatchAction) => void }) {
+export function CombatHud({ info, score, dispatch }: { info: CombatInfo | null; score: { you: number; opp: number } | null; dispatch: (a: MatchAction) => void }) {
   const settings = useSettings()
-  if (!info) return null
+  if (!info || !score) return null
   const humanOff = info.step === 'human-offense'
+  const offenseScore = humanOff ? score.you : score.opp
+  const defenseScore = humanOff ? score.opp : score.you
   const ord = ['', '1st', '2nd', '3rd', '4th'][info.down] ?? `${info.down}th`
   const ballOn = info.ballOn <= 50 ? `OWN ${Math.round(info.ballOn)}` : `OPP ${Math.round(100 - info.ballOn)}`
   return (
@@ -192,7 +194,9 @@ export function CombatHud({ info, dispatch }: { info: CombatInfo | null; dispatc
       <div className="scorebug panel" data-testid="scorebug">
         <div className={`scorebug__team ${humanOff ? 'is-home' : 'is-away'}`}>
           <span>{info.offenseName}</span>
-          <span className="scorebug__score">{info.points.offense}</span>
+          <span className="scorebug__score" data-testid="score-offense">
+            {offenseScore}
+          </span>
         </div>
         <div className="scorebug__mid">
           <div className="scorebug__down">
@@ -203,13 +207,15 @@ export function CombatHud({ info, dispatch }: { info: CombatInfo | null; dispatc
           </div>
         </div>
         <div className={`scorebug__team ${humanOff ? 'is-away' : 'is-home'}`}>
-          <span className="scorebug__score">{info.points.defense}</span>
+          <span className="scorebug__score" data-testid="score-defense">
+            {defenseScore}
+          </span>
           <span>{info.defenseName}</span>
         </div>
       </div>
       {info.replay && <div className="replay-tag">⟲ REPLAY</div>}
       <div className="series-banner" key={info.step}>
-        {humanOff ? 'YOUR OFFENSE' : 'YOUR DEFENSE'}
+        {humanOff ? "YOU'RE ON OFFENSE" : "YOU'RE ON DEFENSE"}
         <small>{humanOff ? `vs ${info.defenseName}` : `vs ${info.offenseName}`}</small>
       </div>
       {info.result && (

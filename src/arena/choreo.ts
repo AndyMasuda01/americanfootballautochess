@@ -94,7 +94,7 @@ export function beatFor(a: ActionEvent, reducedMotion = false): Beat {
       Object.assign(base, { sound: 'cheer', vfx: ['fireworks', 'sparkle'], stinger: "IT'S GOOD!", crowd: 0.95 })
       break
     case 'fg_miss':
-      Object.assign(base, { sound: 'groan', stinger: 'NO GOOD!', crowd: 0.3 })
+      Object.assign(base, { sound: 'aww', stinger: 'NO GOOD!', crowd: 0.3 })
       break
     case 'whistle':
       Object.assign(base, { sound: 'whistle', crowd: 0.25 })

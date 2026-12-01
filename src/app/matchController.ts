@@ -42,6 +42,31 @@ export type CombatState = {
   step: CombatStep
 }
 
+export type SeriesPoints = { offense: number; defense: number }
+
+/** Points scored by each side over the first `plays` plays of a series (same scoring as the sim's series total). */
+export function seriesPointsThrough(series: SeriesResult, plays: number): SeriesPoints {
+  let offense = 0
+  let defense = 0
+  for (const p of series.plays.slice(0, plays)) {
+    if (p.touchdown) offense += RULES.points.td
+    else if (p.fgMade) offense += RULES.points.fg
+    else if (p.interception) defense += RULES.points.defTd
+    else if (p.safety) defense += RULES.points.safety
+  }
+  return { offense, defense }
+}
+
+/**
+ * The round score so far while combat plays back. The human's series always plays first, so during the opponent's
+ * series its full result is already on the board.
+ */
+export function liveRoundScore(combat: CombatState, step: CombatStep, current: SeriesPoints): { you: number; opp: number } {
+  if (step === 'human-offense') return { you: current.offense, opp: current.defense }
+  const first = combat.humanSeries
+  return { you: first.offensePoints + current.defense, opp: first.defensePoints + current.offense }
+}
+
 export type MatchupLine = {
   aId: string
   bId: string
@@ -148,7 +173,7 @@ export function initHumanMatch(seed = 42, flags: TestFlags = getTestFlags(), now
       if (flags.startGold !== undefined) next = { ...next, gold: flags.startGold }
     }
     if (flags.startHp !== undefined) next = { ...next, hp: flags.startHp }
-    else if (flags.shortMatch) next = { ...next, hp: 6 }
+    else if (flags.shortMatch) next = { ...next, hp: 24 }
     return next
   })
   const match = { ...base, coaches }

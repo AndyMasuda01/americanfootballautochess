@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { PNG } from 'pngjs'
+import { RULES } from '../../src/data/rules.fixture.ts'
 import { human, openMatch, phase, realErrors } from './helpers.ts'
 
 /** Std-dev of luminance: a blank or single-color canvas scores near zero. */
@@ -26,6 +27,11 @@ test('combat renders the series and skip lands on the round summary, then round 
   await expect(page.getByTestId('match')).toHaveAttribute('data-phase', 'combat')
   await expect(page.getByTestId('scorebug')).toBeVisible()
   await expect(page.getByTestId('play-caption')).toBeVisible({ timeout: 90_000 })
+  // Once the opponent has the ball, the human's points from their own series stay on the score bug.
+  await expect.poll(() => page.evaluate(() => window.__gridiron!.getState().combat?.step), { timeout: 150_000 }).toBe('opponent-offense')
+  await expect(page.locator('.series-banner')).toContainText("YOU'RE ON DEFENSE")
+  const humanSeriesPoints = await page.evaluate(() => window.__gridiron!.getState().combat!.humanSeries.offensePoints)
+  await expect.poll(async () => Number(await page.getByTestId('score-defense').textContent())).toBeGreaterThanOrEqual(humanSeriesPoints)
   await page.getByTestId('skip-combat').click()
   await expect(page.getByTestId('round-summary')).toBeVisible()
   await expect(page.getByTestId('summary-outcome')).toHaveText(/VICTORY|DEFEAT|TIE|BYE/)
@@ -33,7 +39,7 @@ test('combat renders the series and skip lands on the round summary, then round 
   await expect.poll(() => phase(page)).toBe('prep')
   await expect(page.getByTestId('round')).toContainText('Round 2')
   const h = await human(page)
-  expect(h.hp).toBeLessThanOrEqual(24)
+  expect(h.hp).toBeLessThanOrEqual(RULES.hpStarting)
   expect(realErrors(c)).toEqual([])
 })
 

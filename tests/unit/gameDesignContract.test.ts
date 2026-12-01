@@ -7,13 +7,13 @@ import { computeHpDamage } from '../../src/sim/match.ts'
 
 describe('game design contract fixture', () => {
   it('exports required numeric keys', () => {
-    expect(RULES.hpStarting).toBe(24)
+    expect(RULES.hpStarting).toBe(100)
     expect(RULES.shopSize).toBe(5)
     expect(RULES.rerollCost).toBe(2)
     expect(RULES.interestCap).toBe(5)
-    expect(RULES.baseChip).toBe(2)
-    expect(RULES.tieChip).toBe(1)
-    expect(RULES.marginBonusPer3).toBe(1)
+    expect(RULES.baseChip).toBe(8)
+    expect(RULES.tieChip).toBe(4)
+    expect(RULES.marginBonusPer3).toBe(4)
     expect(RULES.coachLevelBoardSize[1]).toBe(1)
     expect(RULES.coachLevelBoardSize[9]).toBe(9)
     expect(RULES.seriesStartYardline).toBe(25)

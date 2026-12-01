@@ -1,4 +1,5 @@
 import type { CostTier, SchemeBreakpointBonus } from '../sim/types.ts'
+import { RULES } from './rules.fixture.ts'
 
 export type PassiveCategory = 'economy' | 'growth' | 'clutch' | 'offense' | 'defense' | 'team'
 
@@ -19,7 +20,7 @@ export type PassiveEffects = {
   interestPer?: number
   freeRerolls?: number
   boardSlots?: number
-  /** HP damage added to wins / removed from losses (losses still deal at least 1). */
+  /** HP damage added to wins / removed from losses (losses still cost at least `RULES.minWinDamage`). */
   damageDealt?: number
   damageReduction?: number
   /** Gold earned for each round won. */
@@ -59,7 +60,7 @@ const filmPerRound = by([1, 2, 2, 2])
 const filmNow = by([0, 2, 4, 6])
 const rookieTier = by([2, 3, 3, 4]) as (q: Quarter) => CostTier
 const rookieCount = by([4, 3, 3, 3])
-const tagHp = by([4, 4, 3, 2])
+const tagHp = by([16, 16, 12, 8])
 const speedBonus = by([3, 4, 4, 5])
 const runItUpGold = by([2, 2, 1, 1])
 
@@ -138,16 +139,16 @@ export const PASSIVES: PassiveDefinition[] = [
     icon: '🛡️',
     category: 'clutch',
     offeredIn: [2, 3, 4],
-    effects: () => ({ damageReduction: 1 }),
-    text: () => 'Take 1 less HP damage from every loss (minimum 1).',
+    effects: () => ({ damageReduction: 4 }),
+    text: () => `Take 4 less HP damage from every loss (minimum ${RULES.minWinDamage}).`,
   },
   {
     id: 'run_it_up',
     name: 'Run It Up',
     icon: '📈',
     category: 'clutch',
-    effects: (q) => ({ damageDealt: 1, winGold: runItUpGold(q) }),
-    text: (q) => `Your wins deal +1 HP damage and earn ${runItUpGold(q)} gold.`,
+    effects: (q) => ({ damageDealt: 4, winGold: runItUpGold(q) }),
+    text: (q) => `Your wins deal +4 HP damage and earn ${runItUpGold(q)} gold.`,
   },
   // Offense
   {
@@ -278,5 +279,5 @@ export const QUARTERS: { quarter: Quarter; round: number; label: string; short: 
   { quarter: 4, round: 13, label: '4th Quarter', short: 'Q4' },
 ]
 
-/** Rounds after regulation play as overtime (matches the +5 stage-damage bump). */
+/** Rounds after regulation play as overtime (matches the +20 stage-damage bump). */
 export const OVERTIME_ROUND = 17

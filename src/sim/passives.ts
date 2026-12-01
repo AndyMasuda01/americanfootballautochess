@@ -196,12 +196,12 @@ export function pickPassive(coach: CoachState, pool: PoolState, id: string, quar
   return { coach: { ...next, freeRerolls: Math.max(next.freeRerolls, passiveTotals(next).freeRerolls) }, pool: nextPool, merges, granted }
 }
 
-/** HP damage after passives: winners add their bonus, losers shave theirs off (a loss always costs at least 1). */
+/** HP damage after passives: winners add their bonus, losers shave theirs off (a loss always costs at least `minWinDamage`). */
 export function adjustDamage(base: number, attacker: CoachState, defender: CoachState, won: boolean): number {
   if (base <= 0) return base
   if (!won) return base
   const dealt = base + passiveTotals(attacker).damageDealt
-  return Math.max(1, dealt - passiveTotals(defender).damageReduction)
+  return Math.max(RULES.minWinDamage, dealt - passiveTotals(defender).damageReduction)
 }
 
 /** AI preference: personality and current state lean toward certain categories; noise keeps lobbies varied. */
@@ -212,7 +212,7 @@ export function chooseAiPassive(coach: CoachState, options: string[], rng: Rng):
     let w = 1
     if (coach.personality === 'economy' && (def.category === 'economy' || def.category === 'growth')) w += 0.6
     if (coach.personality === 'aggressive' && (def.category === 'offense' || def.category === 'defense' || def.category === 'clutch')) w += 0.6
-    if (coach.hp <= 10 && def.category === 'clutch') w += 0.8
+    if (coach.hp <= 40 && def.category === 'clutch') w += 0.8
     return w + rng() * 1.2
   }
   return [...options].sort((a, b) => weight(b) - weight(a))[0]!

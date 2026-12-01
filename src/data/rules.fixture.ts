@@ -1,15 +1,17 @@
 export const RULES = {
-  hpStarting: 24,
-  baseChip: 2,
-  tieChip: 1,
-  marginBonusPer3: 1,
+  hpStarting: 100,
+  baseChip: 8,
+  tieChip: 4,
+  marginBonusPer3: 4,
+  /** Floor for a won round's damage after the loser's damage reduction. */
+  minWinDamage: 4,
   /** Extra damage on a win once the round reaches `fromRound`. Highest matching entry applies. */
   stageDamage: [
     { fromRound: 1, bonus: 0 },
-    { fromRound: 5, bonus: 1 },
-    { fromRound: 9, bonus: 2 },
-    { fromRound: 13, bonus: 3 },
-    { fromRound: 17, bonus: 5 },
+    { fromRound: 5, bonus: 4 },
+    { fromRound: 9, bonus: 8 },
+    { fromRound: 13, bonus: 12 },
+    { fromRound: 17, bonus: 20 },
   ],
   shopSize: 5,
   rerollCost: 2,

@@ -244,8 +244,8 @@ function offerScore(coach: CoachState, offer: ShopOffer): number {
 /** Gold the AI keeps in the bank before spending, by personality. */
 function economyFloor(coach: CoachState, round: number): number {
   if (coach.personality === 'aggressive') return round < 8 ? 0 : 10
-  if (coach.personality === 'economy') return coach.hp < 10 ? 0 : round < 4 ? 0 : 50
-  return coach.hp < 12 ? 0 : round < 5 ? 0 : 30
+  if (coach.personality === 'economy') return coach.hp < 40 ? 0 : round < 4 ? 0 : 50
+  return coach.hp < 48 ? 0 : round < 5 ? 0 : 30
 }
 
 function wantsXp(coach: CoachState, round: number): boolean {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { humanCoach, initHumanMatch, PASSIVE_PICK_MS, type MatchControllerState } from '../../../src/app/matchController.ts'
+import { humanCoach, initHumanMatch, liveRoundScore, PASSIVE_PICK_MS, seriesPointsThrough, type MatchControllerState } from '../../../src/app/matchController.ts'
 import { matchReducer, type MatchAction } from '../../../src/app/matchReducer.ts'
 import { clearSave, loadMatch, saveMatch, type SaveStore } from '../../../src/app/save.ts'
 import { PASSIVE_BY_ID, type PassiveCategory } from '../../../src/data/passives.ts'
@@ -104,6 +104,25 @@ describe('round flow', () => {
     expect(s.match.round).toBe(2)
     expect(humanCoach(s).gold).toBeGreaterThanOrEqual(goldBefore + baseIncome(2))
     expect(humanCoach(s).xp + (humanCoach(s).level - 1) * 100).toBeGreaterThan(0)
+  })
+
+  it('the live round score keeps your series points through the opponent series and ends on the summary totals', () => {
+    let scored = 0
+    for (let seed = 1; seed <= 40; seed++) {
+      const s0 = initHumanMatch(seed, { startGold: 0 }, NOW)
+      const s = run(s0, { type: 'pickPassive', id: s0.passiveOffer!.options[0]! }, { type: 'ready' })
+      if (s.phase !== 'combat') continue
+      const combat = s.combat!
+      const mine = combat.humanSeries
+      const theirs = combat.opponentSeries
+      if (mine.offensePoints > 0) scored++
+      expect(liveRoundScore(combat, 'human-offense', seriesPointsThrough(mine, mine.plays.length))).toEqual({ you: mine.offensePoints, opp: mine.defensePoints })
+      expect(liveRoundScore(combat, 'opponent-offense', seriesPointsThrough(theirs, 0))).toEqual({ you: mine.offensePoints, opp: mine.defensePoints })
+      const end = liveRoundScore(combat, 'opponent-offense', seriesPointsThrough(theirs, theirs.plays.length))
+      const summary = run(s, { type: 'seriesDone' }, { type: 'seriesDone' }).summary!
+      expect(end).toEqual({ you: summary.myPoints, opp: summary.oppPoints })
+    }
+    expect(scored).toBeGreaterThan(0)
   })
 
   it('auto-readies when the soft timer runs out', () => {

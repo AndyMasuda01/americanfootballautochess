@@ -1,11 +1,11 @@
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import type { CombatState } from '../app/matchController.ts'
+import { seriesPointsThrough, type CombatState } from '../app/matchController.ts'
 import { playSound, setCrowdLevel } from '../audio/sfx.ts'
 import { AWAY_TEAM, HOME_TEAM } from '../data/athleteLooks.ts'
 import { RULES } from '../data/rules.fixture.ts'
-import type { FieldUnit, PlayResolution, SeriesResult } from '../sim/types.ts'
+import type { FieldUnit, PlayResolution } from '../sim/types.ts'
 import { optionsForUnit } from './athlete/actorFactory.ts'
 import { AthleteActor } from './athlete/AthleteActor.ts'
 import { buildActionIndex, desiredAnim, isEngaged, type PlayPhaseName } from './athlete/animState.ts'
@@ -82,18 +82,6 @@ function resultText(p: PlayResolution): string {
   if (p.incompletion) return 'INCOMPLETE'
   if (p.safety) return 'SAFETY'
   return `${p.yards >= 0 ? '+' : ''}${p.yards} YDS${p.firstDown ? ' • FIRST DOWN' : ''}`
-}
-
-function seriesPoints(s: SeriesResult, upTo: number): { offense: number; defense: number } {
-  let offense = 0
-  let defense = 0
-  s.plays.slice(0, upTo).forEach((p) => {
-    if (p.touchdown) offense += RULES.points.td
-    else if (p.fgMade) offense += RULES.points.fg
-    else if (p.interception) defense += RULES.points.defTd
-    else if (p.safety) defense += RULES.points.safety
-  })
-  return { offense, defense }
 }
 
 function Football({ ballRef, trailRef }: { ballRef: React.RefObject<THREE.Group | null>; trailRef: React.RefObject<THREE.Line | null> }) {
@@ -208,7 +196,7 @@ export function CombatDirector(props: DirectorProps) {
     segment: seg,
     why: revealed ? play.why : null,
     result: revealed ? resultText(play) : null,
-    points: seriesPoints(series, revealed ? playIndex + 1 : playIndex),
+    points: seriesPointsThrough(series, revealed ? playIndex + 1 : playIndex),
     replay: seg === 'replay',
     units: play.units,
   })
@@ -219,7 +207,7 @@ export function CombatDirector(props: DirectorProps) {
     if (inReplay) return
     if (b.sound) playSound(b.sound, 1)
     if (b.kind === 'td' || b.kind === 'int') playSound('cheer', 1.2)
-    else if (b.stinger && b.sound !== 'cheer' && b.sound !== 'groan') playSound('cheer', 0.75)
+    else if (b.stinger && b.sound !== 'cheer' && b.sound !== 'groan' && b.sound !== 'aww') playSound('cheer', 0.75)
     if (b.shake > 0) props.bus.emit({ type: 'shake', amount: b.shake })
     if (b.hitStopMs > 0) clock.current.freeze = b.hitStopMs / 1000
     if (b.stinger) props.bus.emit({ type: 'stinger', text: b.stinger, color: stingerColor(b.kind), x: wx, z: wz })
