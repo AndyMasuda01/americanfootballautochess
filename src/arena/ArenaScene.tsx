@@ -143,7 +143,7 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
       <CameraRig intent={camera} bus={bus} />
 
       {state.phase !== 'combat' && <PrepCamera intent={camera} />}
-      {state.phase === 'prep' && (
+      {(state.phase === 'prep' || state.phase === 'roundSummary') && (
         <PrepBoard
           key={`${boardCoach.id}-${side}`}
           coach={boardCoach}
@@ -152,7 +152,7 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
           actions={actions}
           team={teamFor(boardCoach.id, human.id).home}
           outlines={preset.outlines}
-          readOnly={boardCoach !== human}
+          readOnly={state.phase !== 'prep' || boardCoach !== human}
           mirrored={boardCoach !== human}
         />
       )}

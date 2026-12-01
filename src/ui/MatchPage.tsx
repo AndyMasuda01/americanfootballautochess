@@ -16,7 +16,7 @@ import { CombatHud, CombatLog, PlayerList, Synergies, TipCard, TopBar } from './
 import { PassiveOfferModal } from './hud/PassiveOffer.tsx'
 import { PlayCallChips, PlayCallerDrawer } from './hud/PlayCaller.tsx'
 import { ShopBar } from './hud/ShopBar.tsx'
-import { PauseMenu, ResultsModal, RoundSummaryModal, SettingsModal } from './Modals.tsx'
+import { PauseMenu, ResultsModal, SettingsModal } from './Modals.tsx'
 import { getUi, setUi, useUi } from './uiStore.ts'
 
 declare global {
@@ -31,6 +31,15 @@ export type OnlineMatch = {
   /** Latest authoritative view. Presentation playback stays local during combat. */
   synced: MatchControllerState
   serverNow: number
+}
+
+function withLocalView(cur: MatchControllerState, next: MatchControllerState): MatchControllerState {
+  return {
+    ...next,
+    placementSide: cur.placementSide,
+    selectedId: cur.phase === 'prep' && next.phase === 'prep' && cur.match.round === next.match.round ? cur.selectedId : null,
+    log: cur.log.length > next.log.length ? cur.log : next.log,
+  }
 }
 
 function initialState(): MatchControllerState {
@@ -67,6 +76,7 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
   useEffect(() => {
     stateRef.current = state
   }, [state])
+  const held = useRef<MatchControllerState | null>(null)
   const dispatch = useCallback(
     (a: MatchAction) => {
       if (online && isServerCommand(a)) {
@@ -77,6 +87,16 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
         if (a.type === 'continue') online.sendDone()
         return
       }
+      if (online && (a.type === 'seriesDone' || a.type === 'skipCombat')) {
+        const cur = stateRef.current
+        if (a.type === 'seriesDone' && cur.phase === 'combat' && cur.combat?.step === 'human-offense') {
+          rawDispatch(a)
+          return
+        }
+        online.sendDone()
+        rawDispatch({ type: 'presentResult' })
+        return
+      }
       rawDispatch(a)
     },
     [online],
@@ -85,17 +105,21 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
     if (!online) return
     const cur = stateRef.current
     const next = alignPrepClock(online.synced, online.serverNow)
-    if (next.phase === 'combat' && (cur.phase === 'combat' || cur.phase === 'roundSummary') && cur.match.round === next.match.round) return
-    rawDispatch({
-      type: 'load',
-      state: {
-        ...next,
-        placementSide: cur.placementSide,
-        selectedId: cur.phase === 'prep' && next.phase === 'prep' && cur.match.round === next.match.round ? cur.selectedId : null,
-        log: next.phase === 'finished' ? cur.log : cur.log,
-      },
-    })
+    if (cur.phase === 'combat' && next.phase === 'combat' && cur.match.round === next.match.round) return
+    if (cur.phase === 'combat' && next.phase !== 'combat') {
+      held.current = next
+      return
+    }
+    held.current = null
+    rawDispatch({ type: 'load', state: withLocalView(cur, next) })
   }, [online])
+  useEffect(() => {
+    if (!online || state.phase === 'combat') return
+    const next = held.current
+    if (!next) return
+    held.current = null
+    rawDispatch({ type: 'load', state: withLocalView(stateRef.current, next) })
+  }, [online, state.phase])
   const bus = useMemo(() => new FxBus(), [])
   const [latestCombatInfo, setCombatInfo] = useState<CombatInfo | null>(null)
   const combatInfo = state.phase === 'combat' ? latestCombatInfo : null
@@ -174,7 +198,6 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
       if (k === ' ' || e.code === 'Space') {
         e.preventDefault()
         if (s.phase === 'prep') dispatch({ type: 'ready' })
-        else if (s.phase === 'roundSummary') dispatch({ type: 'continue', now: Date.now() })
         return
       }
       if (s.phase !== 'prep') return
@@ -260,12 +283,11 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
           </>
         )}
         {inPrep && state.passiveOffer && !paused && !settingsOpen && <PassiveOfferModal offer={state.passiveOffer} owned={human.passives} dispatch={dispatch} />}
-        {state.phase !== 'combat' && <PlayerList state={state} opponentId={null} />}
+        <PlayerList state={state} opponentId={null} hidden={state.phase === 'combat'} />
         {state.phase === 'combat' && <CombatHud info={combatInfo} score={liveScore} opponentTeam={opponentTeam} dispatch={dispatch} />}
         {inPrep && !playCallerOpen && <CombatLog log={state.log} />}
         <AthleteTooltip coaches={state.match.coaches} side={state.placementSide} units={combatInfo?.units} />
       </div>
-      {state.phase === 'roundSummary' && state.summary && <RoundSummaryModal summary={state.summary} humanId={state.humanId} onContinue={() => dispatch({ type: 'continue', now: Date.now() })} />}
       {state.phase === 'finished' && (
         <ResultsModal
           state={state}

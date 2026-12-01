@@ -91,7 +91,61 @@ function teamStyle(team: Team): CSSProperties {
   return { ['--team' as string]: team.ui }
 }
 
-export function PlayerList({ state, opponentId }: { state: MatchControllerState; opponentId: string | null }) {
+function useHpHit(hp: number): number | null {
+  const prev = useRef(hp)
+  const [loss, setLoss] = useState<number | null>(null)
+  useEffect(() => {
+    const before = prev.current
+    prev.current = hp
+    if (hp >= before) return
+    setLoss(before - hp)
+    const id = window.setTimeout(() => setLoss(null), 1200)
+    return () => window.clearTimeout(id)
+  }, [hp])
+  return loss
+}
+
+function PlayerRow({ coach, state, humanOpp, scouting }: { coach: MatchControllerState['match']['coaches'][number]; state: MatchControllerState; humanOpp: string | null; scouting: string | null }) {
+  const loss = useHpHit(coach.hp)
+  const me = coach.id === state.humanId
+  const cls = ['player', me && 'is-me', coach.id === humanOpp && 'is-opp', scouting === coach.id && 'is-scouting', coach.eliminated && 'is-out', loss && 'is-hit'].filter(Boolean).join(' ')
+  return (
+    <button
+      className={cls}
+      data-testid={`player-${coach.id}`}
+      aria-disabled={state.phase !== 'prep'}
+      onClick={() => state.phase === 'prep' && setUi({ scoutingId: me || scouting === coach.id ? null : coach.id })}
+    >
+      <span className="player__avatar" style={teamStyle(teamFor(coach.id, state.humanId))}>
+        {coach.displayName.replace(/^Coach\s+/, '').slice(0, 2).toUpperCase()}
+      </span>
+      <span>
+        <div className="player__name">
+          {coach.displayName}
+          {coach.id === humanOpp && !me ? ' ⚔' : ''}
+        </div>
+        <div className="player__meta">
+          Lv {coach.level}
+          {coach.streak >= 2 ? ` • 🔥${coach.streak}` : coach.streak <= -2 ? ` • ❄${-coach.streak}` : ''}
+          <PassiveTray passives={coach.passives} small />
+        </div>
+        <div className={`hpbar${coach.hp <= 32 ? ' is-low' : ''}`}>
+          <div style={{ width: `${Math.min(100, (Math.max(0, coach.hp) / RULES.hpStarting) * 100)}%` }} />
+        </div>
+      </span>
+      <span className="player__hp">
+        {Math.max(0, coach.hp)}
+        {loss !== null && (
+          <span className="player__dmg" data-testid={`player-dmg-${coach.id}`}>
+            -{loss}
+          </span>
+        )}
+      </span>
+    </button>
+  )
+}
+
+export function PlayerList({ state, opponentId, hidden = false }: { state: MatchControllerState; opponentId: string | null; hidden?: boolean }) {
   const scouting = useUi((s) => s.scoutingId)
   const coaches = [...state.match.coaches].sort((a, b) => Number(a.eliminated) - Number(b.eliminated) || b.hp - a.hp)
   const pairedWith = (id: string) => {
@@ -101,43 +155,14 @@ export function PlayerList({ state, opponentId }: { state: MatchControllerState;
   }
   const humanOpp = opponentId ?? pairedWith(state.humanId)
   return (
-    <div className="players panel" data-testid="player-list">
+    <div className={`players panel${hidden ? ' is-hidden' : ''}`} data-testid="player-list" aria-hidden={hidden}>
       <div className="players__title">
         <span>Lobby</span>
         <span>{state.phase === 'prep' ? 'click to scout' : ''}</span>
       </div>
-      {coaches.map((c) => {
-        const me = c.id === state.humanId
-        const cls = ['player', me && 'is-me', c.id === humanOpp && 'is-opp', scouting === c.id && 'is-scouting', c.eliminated && 'is-out'].filter(Boolean).join(' ')
-        return (
-          <button
-            key={c.id}
-            className={cls}
-            data-testid={`player-${c.id}`}
-            aria-disabled={state.phase !== 'prep'}
-            onClick={() => state.phase === 'prep' && setUi({ scoutingId: me || scouting === c.id ? null : c.id })}
-          >
-            <span className="player__avatar" style={teamStyle(teamFor(c.id, state.humanId))}>
-              {c.displayName.replace(/^Coach\s+/, '').slice(0, 2).toUpperCase()}
-            </span>
-            <span>
-              <div className="player__name">
-                {c.displayName}
-                {c.id === humanOpp && !me ? ' ⚔' : ''}
-              </div>
-              <div className="player__meta">
-                Lv {c.level}
-                {c.streak >= 2 ? ` • 🔥${c.streak}` : c.streak <= -2 ? ` • ❄${-c.streak}` : ''}
-                <PassiveTray passives={c.passives} small />
-              </div>
-              <div className={`hpbar${c.hp <= 32 ? ' is-low' : ''}`}>
-                <div style={{ width: `${Math.min(100, (Math.max(0, c.hp) / RULES.hpStarting) * 100)}%` }} />
-              </div>
-            </span>
-            <span className="player__hp">{Math.max(0, c.hp)}</span>
-          </button>
-        )
-      })}
+      {coaches.map((c) => (
+        <PlayerRow key={c.id} coach={c} state={state} humanOpp={humanOpp} scouting={scouting} />
+      ))}
     </div>
   )
 }

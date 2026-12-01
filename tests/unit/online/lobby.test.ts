@@ -97,4 +97,15 @@ describe('online lobby', () => {
     expect(snap(outs, 'c1').state?.phase).toBe('combat')
     expect(snap(outs, 'c2').state?.combat?.result).toBeTruthy()
   })
+
+  it('returns the lobby to prep without waiting for done-watching', () => {
+    const room = boot()
+    const ends = snap(room.snapshots(NOW), 'c1').state!.prepEndsAt!
+    room.tick(ends)
+    const outs = room.tick(ends + 1000)
+    const view = snap(outs, 'c1').state!
+    expect(view.phase).toBe('prep')
+    expect(view.match.round).toBe(2)
+    expect(view.prepEndsAt).toBeGreaterThan(ends + 1000)
+  })
 })

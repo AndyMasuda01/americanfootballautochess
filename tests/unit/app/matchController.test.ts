@@ -86,20 +86,15 @@ describe('buy / sell regression', () => {
 })
 
 describe('round flow', () => {
-  it('ready -> combat -> summary -> next round with income and passive xp', () => {
+  it('ready -> combat -> the board, with income and passive xp', () => {
     let s = fresh(0)
     s = run(s, { type: 'ready' })
-    expect(['combat', 'roundSummary']).toContain(s.phase)
-    if (s.phase === 'combat') {
-      expect(s.combat!.humanSeries.plays.length).toBeGreaterThan(0)
-      // HP is held back until the combat has played.
-      expect(s.match.coaches.every((c) => c.hp === RULES.hpStarting)).toBe(true)
-      s = run(s, { type: 'seriesDone' }, { type: 'seriesDone' })
-    }
-    expect(s.phase).toBe('roundSummary')
-    expect(s.summary).not.toBeNull()
+    expect(s.phase).toBe('combat')
+    expect(s.combat!.humanSeries.plays.length).toBeGreaterThan(0)
+    // HP is held back until the combat has played.
+    expect(s.match.coaches.every((c) => c.hp === RULES.hpStarting)).toBe(true)
     const goldBefore = humanCoach(s).gold
-    s = run(s, { type: 'continue', now: NOW })
+    s = run(s, { type: 'seriesDone', now: NOW }, { type: 'seriesDone', now: NOW })
     expect(s.phase).toBe('prep')
     expect(s.match.round).toBe(2)
     expect(humanCoach(s).gold).toBeGreaterThanOrEqual(goldBefore + baseIncome(2))
@@ -119,8 +114,10 @@ describe('round flow', () => {
       expect(liveRoundScore(combat, 'human-offense', seriesPointsThrough(mine, mine.plays.length))).toEqual({ you: mine.offensePoints, opp: mine.defensePoints })
       expect(liveRoundScore(combat, 'opponent-offense', seriesPointsThrough(theirs, 0))).toEqual({ you: mine.offensePoints, opp: mine.defensePoints })
       const end = liveRoundScore(combat, 'opponent-offense', seriesPointsThrough(theirs, theirs.plays.length))
-      const summary = run(s, { type: 'seriesDone' }, { type: 'seriesDone' }).summary!
-      expect(end).toEqual({ you: summary.myPoints, opp: summary.oppPoints })
+      const mineTotal = combat.humanIsA ? combat.result.aOffensePoints + combat.result.aDefensePoints : combat.result.bOffensePoints + combat.result.bDefensePoints
+      const oppTotal = combat.humanIsA ? combat.result.bOffensePoints + combat.result.bDefensePoints : combat.result.aOffensePoints + combat.result.aDefensePoints
+      expect(end).toEqual({ you: mineTotal, opp: oppTotal })
+      expect(run(s, { type: 'seriesDone', now: NOW }, { type: 'seriesDone', now: NOW }).phase).not.toBe('roundSummary')
     }
     expect(scored).toBeGreaterThan(0)
   })
@@ -176,8 +173,7 @@ describe('passive offerings', () => {
         s = run(s, { type: 'pickPassive', id: s.passiveOffer.options[0]! })
       }
       s = run(s, { type: 'ready' })
-      if (s.phase === 'combat') s = run(s, { type: 'skipCombat' })
-      s = run(s, { type: 'continue', now: NOW })
+      if (s.phase === 'combat') s = run(s, { type: 'skipCombat', now: NOW })
     }
     if (s.passiveOffer) labels.push(s.passiveOffer.label)
     expect(labels).toEqual(['2nd Quarter', 'Halftime', '4th Quarter'])

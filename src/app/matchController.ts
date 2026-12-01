@@ -402,20 +402,20 @@ export function markReady(state: MatchControllerState): MatchControllerState {
   }
   const pendingMatch: MatchState = { ...match, coaches }
   const next: MatchControllerState = { ...state, pendingMatch, pendingLines: lines, prepEndsAt: null, selectedId: null }
-  if (!combat) return toSummary(next, null)
+  if (!combat) return continueFromSummary(presentRoundResult(next), Date.now())
   return { ...next, phase: 'combat', combat, message: `Kickoff vs ${combat.opponentName}` }
 }
 
-/** The presentation finished one series. */
-export function advanceSeries(state: MatchControllerState): MatchControllerState {
+/** The presentation finished one series. The second series returns straight to the board. */
+export function advanceSeries(state: MatchControllerState, now = Date.now()): MatchControllerState {
   if (state.phase !== 'combat' || !state.combat) return state
   if (state.combat.step === 'human-offense') return { ...state, combat: { ...state.combat, step: 'opponent-offense' } }
-  return toSummary(state, state.combat)
+  return continueFromSummary(presentRoundResult(state), now)
 }
 
-export function skipCombat(state: MatchControllerState): MatchControllerState {
+export function skipCombat(state: MatchControllerState, now = Date.now()): MatchControllerState {
   if (state.phase !== 'combat') return state
-  return toSummary(state, state.combat)
+  return continueFromSummary(presentRoundResult(state), now)
 }
 
 function seriesLog(round: number, series: SeriesResult, who: string): CombatLogEntry[] {
@@ -427,6 +427,12 @@ function seriesLog(round: number, series: SeriesResult, who: string): CombatLogE
     else if (p.yards >= 15 || p.sack) out.push({ round, kind: 'big', text: `${who}: ${p.why}` })
   }
   return out
+}
+
+/** Apply the round's HP and build the log. Online holds here until the server opens the next prep; solo continues immediately. */
+export function presentRoundResult(state: MatchControllerState): MatchControllerState {
+  if (state.phase !== 'combat' && !state.pendingMatch) return state
+  return toSummary(state, state.combat)
 }
 
 function toSummary(state: MatchControllerState, combat: CombatState | null): MatchControllerState {

@@ -5,7 +5,8 @@ export const PROTOCOL_VERSION = 1
 
 export const LOBBY_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 export const MAX_HUMANS = 8
-export const COMBAT_ACK_MS = 90_000
+/** Extra prep time so watching the series does not eat the shopping clock. The server starts this clock when combat begins. */
+export const COMBAT_PREP_GRACE_MS = 30_000
 export const EMPTY_ROOM_MS = 60_000
 
 export type PrepCommand =

@@ -6,6 +6,7 @@ import {
   choosePassive,
   continueFromSummary,
   extendPrep,
+  presentRoundResult,
   initHumanMatch,
   markReady,
   placeAthlete,
@@ -40,8 +41,9 @@ export type MatchAction =
   | { type: 'ready' }
   | { type: 'pickPassive'; id: string }
   | { type: 'tick'; now: number }
-  | { type: 'seriesDone' }
-  | { type: 'skipCombat' }
+  | { type: 'seriesDone'; now?: number }
+  | { type: 'skipCombat'; now?: number }
+  | { type: 'presentResult' }
   | { type: 'continue'; now: number }
   | { type: 'pauseExtend'; ms: number }
   | { type: 'message'; text: string }
@@ -81,9 +83,11 @@ export function matchReducer(state: MatchControllerState, action: MatchAction): 
     case 'tick':
       return tick(state, action.now)
     case 'seriesDone':
-      return advanceSeries(state)
+      return advanceSeries(state, action.now ?? Date.now())
     case 'skipCombat':
-      return skipCombat(state)
+      return skipCombat(state, action.now ?? Date.now())
+    case 'presentResult':
+      return presentRoundResult(state)
     case 'continue':
       return continueFromSummary(state, action.now)
     case 'pauseExtend':

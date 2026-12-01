@@ -20,7 +20,7 @@ function variance(buf: Buffer): number {
   return Math.sqrt(sq / n - mean * mean)
 }
 
-test('combat renders the series and skip lands on the round summary, then round 2', async ({ page }) => {
+test('combat renders the series and skip returns to the board', async ({ page }) => {
   const c = await openMatch(page)
   await page.getByTestId('shop-offer-0').click()
   await page.getByTestId('ready').click()
@@ -33,10 +33,9 @@ test('combat renders the series and skip lands on the round summary, then round 
   const humanSeriesPoints = await page.evaluate(() => window.__gridiron!.getState().combat!.humanSeries.offensePoints)
   await expect.poll(async () => Number(await page.getByTestId('score-defense').textContent())).toBeGreaterThanOrEqual(humanSeriesPoints)
   await page.getByTestId('skip-combat').click()
-  await expect(page.getByTestId('round-summary')).toBeVisible()
-  await expect(page.getByTestId('summary-outcome')).toHaveText(/VICTORY|DEFEAT|TIE|BYE/)
-  await page.getByTestId('summary-continue').click()
   await expect.poll(() => phase(page)).toBe('prep')
+  await expect(page.getByTestId('round-summary')).toHaveCount(0)
+  await expect(page.getByTestId('player-list')).toBeVisible()
   await expect(page.getByTestId('round')).toContainText('Round 2')
   const h = await human(page)
   expect(h.hp).toBeLessThanOrEqual(RULES.hpStarting)
@@ -72,7 +71,7 @@ test('perf smoke: combat stays within draw-call and memory budgets', async ({ pa
     return { fps: 1 / avg, worstFrameMs: (sorted[0] ?? 0) * 1000, p95FrameMs: (sorted[Math.floor(s.length * 0.05)] ?? 0) * 1000, info: window.__renderInfo!() }
   })
   await page.getByTestId('skip-combat').click()
-  await expect(page.getByTestId('round-summary')).toBeVisible()
+  await expect.poll(() => phase(page)).toBe('prep')
   const after = await page.evaluate(() => window.__renderInfo!())
   const report = { renderer: 'swiftshader (headless)', prep: prepInfo, combat: sample, afterCombat: after, at: new Date().toISOString() }
   writeFileSync('tests/output/perf.json', JSON.stringify(report, null, 2))

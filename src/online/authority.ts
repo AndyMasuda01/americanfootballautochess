@@ -18,7 +18,7 @@ import { offerSeed, offeringForRound, rollOffer, type PassiveOffer } from '../si
 import { initShop, refreshShopForRound, rerollShop, roundIncome } from '../sim/shop.ts'
 import type { CoachState, MatchState, ShopState } from '../sim/types.ts'
 import {
-  COMBAT_ACK_MS,
+  COMBAT_PREP_GRACE_MS,
   EMPTY_ROOM_MS,
   MAX_HUMANS,
   PROTOCOL_VERSION,
@@ -83,6 +83,7 @@ export class OnlineRoom {
   private pending: MatchState | null = null
   private prepEndsAt: number | null = null
   private combatDeadline: number | null = null
+  private combatShownAt: number | null = null
   private vacantSince: number | null = null
   readonly code: string
 
@@ -114,11 +115,7 @@ export class OnlineRoom {
       this.start(connId, (Math.imul(this.code.length * 997, now) ^ now) >>> 0, now)
       return this.snapshots(now)
     }
-    if (msg.type === 'doneWatching') {
-      this.watchers.delete(seat.coachId ?? '')
-      if (this.phase === 'combat' && this.watchers.size === 0) this.advance(now)
-      return this.snapshots(now)
-    }
+    if (msg.type === 'doneWatching') return []
     if (msg.type === 'cmd') {
       if (!this.isPrepCommand(msg.action)) return [{ to: connId, msg: { v: PROTOCOL_VERSION, type: 'error', error: 'Unknown command.' } }]
       this.command(seat, msg.action, now)
@@ -350,7 +347,9 @@ export class OnlineRoom {
     this.pending = { ...match, coaches }
     this.phase = 'combat'
     this.prepEndsAt = null
-    this.combatDeadline = now + COMBAT_ACK_MS
+    this.combatShownAt = now
+    // The next tick returns everyone to prep. Clients finish their own playback first.
+    this.combatDeadline = now
     if (this.watchers.size === 0) this.advance(now)
   }
 
@@ -365,6 +364,7 @@ export class OnlineRoom {
       this.pending = null
       this.prepEndsAt = null
       this.combatDeadline = null
+      this.combatShownAt = null
       for (const id of this.humanIds()) {
         const eliminated = match.coaches.find((c) => c.id === id)?.eliminated
         this.messages.set(id, id === this.match.winnerId ? 'You win the match!' : eliminated ? 'Eliminated.' : 'Match over.')
@@ -373,7 +373,9 @@ export class OnlineRoom {
     }
     this.match = { ...match, round: match.round + 1 }
     this.pending = null
-    this.beginRound(now, false)
+    const clock = Math.max(now, (this.combatShownAt ?? now) + COMBAT_PREP_GRACE_MS)
+    this.combatShownAt = null
+    this.beginRound(clock, false)
   }
 
   private controller(coachId: string, phase: MatchControllerState['phase']): MatchControllerState {
@@ -427,6 +429,7 @@ export class OnlineRoom {
     this.pending = null
     this.prepEndsAt = null
     this.combatDeadline = null
+    this.combatShownAt = null
     this.vacantSince = null
   }
 
