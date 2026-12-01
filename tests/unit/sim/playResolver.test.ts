@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { sampleBall } from '../../../src/arena/trackSample.ts'
+import { FIELD_CENTER_Y, GOAL_POST } from '../../../src/sim/field.ts'
 import { resolvePlay } from '../../../src/sim/playResolver.ts'
 import { IDS, playInput, team } from './fixtures.ts'
 
@@ -24,6 +26,70 @@ describe('play resolver', () => {
       return y / 60
     }
     expect(mean(STARS)).toBeGreaterThan(mean(EMPTY))
+  })
+
+  it('a defender who missed gets another tackle once the runner is in front of him', () => {
+    let again = 0
+    for (let s = 0; s < 80; s++) {
+      const res = resolvePlay(playInput(A, B, 'call_inside_zone', 'call_blitz_arena', 4_000 + s))
+      const byDefender = new Map<string, number[]>()
+      for (const a of res.actions) {
+        if (a.kind !== 'juke' && a.kind !== 'dive' && a.kind !== 'tackle') continue
+        const defender = a.kind === 'juke' ? a.actors[1] : a.actors[0]
+        if (!defender) continue
+        const times = byDefender.get(defender) ?? []
+        times.push(a.t)
+        byDefender.set(defender, times)
+      }
+      for (const times of byDefender.values()) {
+        if (times.length >= 2 && times[1]! > times[0]! + 0.2) again++
+      }
+    }
+    expect(again).toBeGreaterThan(0)
+  })
+
+  it('a good kick goes through the uprights and a miss falls outside them', () => {
+    const ballR = 0.26
+    const problems: string[] = []
+    for (const fieldPosition of [58, 75, 92, 100]) {
+      for (let s = 0; s < 12; s++) {
+        const base = playInput(A, B, 'call_mesh', 'call_cover3', 9_000 + s + fieldPosition * 20)
+        const res = resolvePlay({ ...base, mode: 'fg', playState: { ...base.playState, fieldPosition } })
+        const kick = res.actions.find((a) => a.kind === 'kick')
+        if (!kick) {
+          problems.push(`no kick from ${fieldPosition}`)
+          continue
+        }
+        const endT = res.ball.at(-1)!.t
+        let prev = sampleBall(res.ball, kick.t)
+        let crossing: { y: number; z: number } | null = null
+        for (let t = kick.t; t <= endT; t += 0.02) {
+          const b = sampleBall(res.ball, t)
+          if (prev.x < GOAL_POST.x && b.x >= GOAL_POST.x) {
+            const u = (GOAL_POST.x - prev.x) / (b.x - prev.x)
+            crossing = { y: prev.y + (b.y - prev.y) * u, z: prev.z + (b.z - prev.z) * u }
+            break
+          }
+          prev = b
+        }
+        if (!crossing) {
+          problems.push(`kick never reaches the posts from ${fieldPosition}`)
+          continue
+        }
+        const offset = Math.abs(crossing.y - FIELD_CENTER_Y)
+        if (res.fgMade) {
+          if (offset + ballR >= GOAL_POST.halfWidth) problems.push(`make clips an upright (${offset.toFixed(2)} yd) from ${fieldPosition}`)
+          if (crossing.z <= GOAL_POST.crossbar + ballR) problems.push(`make is under the crossbar (${crossing.z.toFixed(2)}) from ${fieldPosition}`)
+        } else if (offset - ballR <= GOAL_POST.halfWidth) {
+          problems.push(`miss is inside the posts (${offset.toFixed(2)} yd) from ${fieldPosition}`)
+        }
+        const landed = sampleBall(res.ball, endT)
+        const landedOff = Math.abs(landed.y - FIELD_CENTER_Y)
+        if (res.fgMade && landedOff + ballR >= GOAL_POST.halfWidth) problems.push(`make lands outside from ${fieldPosition}`)
+        if (!res.fgMade && landedOff - ballR <= GOAL_POST.halfWidth) problems.push(`miss lands inside from ${fieldPosition}`)
+      }
+    }
+    expect(problems).toEqual([])
   })
 
   it('field goal mode only produces a kick', () => {

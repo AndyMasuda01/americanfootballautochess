@@ -5,6 +5,7 @@ import { seriesPointsThrough, type CombatState } from '../app/matchController.ts
 import { playSound, setCrowdLevel } from '../audio/sfx.ts'
 import type { TeamColors } from '../data/athleteLooks.ts'
 import { RULES } from '../data/rules.fixture.ts'
+import { FIELD_CENTER_Y, GOAL_POST } from '../sim/field.ts'
 import type { FieldUnit, PlayResolution } from '../sim/types.ts'
 import { optionsForUnit } from './athlete/actorFactory.ts'
 import { AthleteActor } from './athlete/AthleteActor.ts'
@@ -17,7 +18,7 @@ import type { FxBus } from './fxBus.ts'
 import { ballVelocity, sampleBall, sampleTrack, trackVelocity } from './trackSample.ts'
 import { getUi, setUi } from '../ui/uiStore.ts'
 import { stingerColor } from './vfx/Stingers.tsx'
-import { groundClearance, LooseBall } from './ballPhysics.ts'
+import { groundClearance, LooseBall, type BallLane } from './ballPhysics.ts'
 import type { ClipName } from './athlete/clips.ts'
 
 /** Seconds into the spike clip when the ball leaves the hand (the arm is slamming down). */
@@ -33,6 +34,17 @@ const v2 = new THREE.Vector3()
 const q1 = new THREE.Quaternion()
 const q2 = new THREE.Quaternion()
 const e1 = new THREE.Euler()
+
+/** After a kick crosses the uprights, the bounce is not allowed to change its mind. */
+function kickLane(fieldY: number): BallLane {
+  const [postX] = fieldToWorld(GOAL_POST.x, 0)
+  const half = GOAL_POST.halfWidth
+  const edge = 0.35
+  const offset = fieldY - FIELD_CENTER_Y
+  if (Math.abs(offset) < half) return { minX: postX + 0.15, minZ: -(half - edge), maxZ: half - edge }
+  if (offset >= 0) return { minX: postX + 0.15, minZ: half + edge, maxZ: 30 }
+  return { minX: postX + 0.15, minZ: -30, maxZ: -(half + edge) }
+}
 
 export type CombatInfo = {
   step: CombatState['step']
@@ -373,7 +385,7 @@ export function CombatDirector(props: DirectorProps) {
           const vel = new THREE.Vector3(v.vx, v.vz, v.vy)
           const tumbling = play.fgAttempt && kickT !== null && tTrack >= kickT
           const spinAxis = tumbling ? new THREE.Vector3(v.vy, 0, -v.vx).normalize().multiplyScalar(-14) : vel.clone().normalize().multiplyScalar(26)
-          P.ball.launch(v1.set(bx, Math.max(0.2, ball.z), bz), vel, bObj.quaternion, spinAxis, play.startState.playNumber * 97 + playIndex)
+          P.ball.launch(v1.set(bx, Math.max(0.2, ball.z), bz), vel, bObj.quaternion, spinAxis, play.startState.playNumber * 97 + playIndex, tumbling ? kickLane(ball.y) : null)
           P.active = true
         }
       }

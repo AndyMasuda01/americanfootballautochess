@@ -16,6 +16,7 @@ if (env.ECON_BASE) env.ECON_BASE.split(',').forEach((v, i) => (rules.income.base
 if (env.ECON_XP) rules.xp.passivePerRound = Number(env.ECON_XP)
 if (env.ECON_INTEREST) rules.income.interestPer = Number(env.ECON_INTEREST)
 
+const { copiesInStar } = await import('../src/sim/merge.ts')
 const { initMatch, runAiPassives, runAiPrep } = await import('../src/ai/headlessMatch.ts')
 const { ATHLETE_BY_ID } = await import('../src/data/athletes.ts')
 const { placedCount } = await import('../src/sim/formation.ts')
@@ -36,7 +37,7 @@ const boardValue = (c: CoachState) => {
     if (!c.board.offense[inst.instanceId] && !c.board.defense[inst.instanceId]) continue
     if (seen.has(inst.instanceId)) continue
     seen.add(inst.instanceId)
-    v += (ATHLETE_BY_ID[inst.definitionId]?.cost ?? 1) * 3 ** (inst.stars - 1)
+    v += (ATHLETE_BY_ID[inst.definitionId]?.cost ?? 1) * copiesInStar(inst.stars)
   }
   return v
 }

@@ -8,6 +8,23 @@ export const FIELD_MIN_X = -10
 export const FIELD_MAX_X = 110
 export const GOAL_X = 100
 
+/**
+ * NFL goal posts on each end line. The uprights are 18 ft 6 in apart and the crossbar is 10 ft high.
+ * Lengths are in yards (the field unit).
+ */
+export const GOAL_POST = {
+  /** Field x of the uprights the offense kicks toward: the back of the far end zone. */
+  x: FIELD_MAX_X,
+  /** Field x of the near end line. */
+  nearX: FIELD_MIN_X,
+  /** Yards from the middle of the crossbar to either upright. */
+  halfWidth: 18.5 / 2 / 3,
+  /** Crossbar height in yards. */
+  crossbar: 10 / 3,
+  /** How far past the uprights a kick keeps traveling, so it can drop behind them. */
+  carry: 8,
+} as const
+
 /** Lateral offset (yards from the middle of the field) for each board column. */
 const COLUMN_LATERAL = [-18, -9, -3.2, 0, 3.2, 9, 18]
 const OFFENSE_ROW_DEPTH = [1, 4.5, 6.5, 8.5]

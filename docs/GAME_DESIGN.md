@@ -92,9 +92,9 @@ Shared pool copies per athlete: tier 1 → 29, 2 → 22, 3 → 18, 4 → 12, 5 �
 
 ## Stars
 
-Three copies of the same athlete at the same star merge automatically, on the bench or on a board: 1★ → 2★ → 3★. Rating multipliers are ×1, ×1.18, and ×1.4, scaled by each athlete's `starScaling`: commons gain +15–18% at 2★, legendaries +32% (×1.72 at 3★). Shop cards glow when buying would upgrade, and pips show copies owned toward the next star.
+Three 1★ copies of the same athlete merge automatically, on the bench or on a board, into a 2★. Two 2★ copies merge into a 3★ (six 1★ copies in all, so a 3★ is reachable while staffing both boards). Rating multipliers are ×1, ×1.18, and ×1.4, scaled by each athlete's `starScaling`: commons gain +15–18% at 2★, legendaries +32% (×1.72 at 3★). Shop cards glow when buying would upgrade, and pips show copies owned toward the next star.
 
-Star value is balanced by gold (`npm run balance:stars`, `scripts/star-balance.ts`). A 2★ team of commons is even with a 1★ team of tier-3s (3g a slot), and a 3★ team of commons is even with a 2★ team of tier-3s (9g a slot). The same roster at 2★ beats itself at 1★ about 66% of the time with commons and 81% with tier-3s.
+Star value is balanced by gold (`npm run balance:stars`, `scripts/star-balance.ts`). A 2★ team of commons is even with a 1★ team of tier-3s (3g a slot). A 3★ team of commons still matches a 2★ team of tier-3s in a duel, and now costs 6g a slot rather than 9g. The same roster at 2★ beats itself at 1★ about 66% of the time with commons and 81% with tier-3s.
 
 Ratings shown on a placed or benched athlete are what he plays with: base × stars × role fit × passives. Fit scales from 100% at a natural spot down to 40% at a total mismatch, so the spot often matters more than the star. The tooltip lists each multiplier ("★★ +17%", "Nickel fit −11%"), colors boosted stats gold and reduced ones red, and shows the base value on hover.
 

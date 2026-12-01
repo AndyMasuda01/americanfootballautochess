@@ -32,6 +32,9 @@ export function groundClearance(q: THREE.Quaternion): number {
  * A loose football after the sim lets go of it (incompletions, fumbles, spikes, field goals). Bounces with the
  * erratic hop of a prolate ball, then slides, settles flat on its side and comes to rest. Deterministic per seed.
  */
+/** Keeps a field-goal ball on the side of the uprights it already took, in world space. */
+export type BallLane = { minX: number; minZ: number; maxZ: number }
+
 export class LooseBall {
   readonly pos = new THREE.Vector3()
   readonly vel = new THREE.Vector3()
@@ -42,14 +45,16 @@ export class LooseBall {
   bounces = 0
   private seed = 1
   private acc = 0
+  private lane: BallLane | null = null
 
-  launch(pos: THREE.Vector3, vel: THREE.Vector3, quat: THREE.Quaternion, angVel: THREE.Vector3, seed: number): void {
+  launch(pos: THREE.Vector3, vel: THREE.Vector3, quat: THREE.Quaternion, angVel: THREE.Vector3, seed: number, lane: BallLane | null = null): void {
     this.pos.copy(pos)
     this.vel.copy(vel)
     this.quat.copy(quat).normalize()
     this.angVel.copy(angVel)
     this.resting = false
     this.bounces = 0
+    this.lane = lane
     this.seed = (Math.abs(Math.floor(seed)) % 2147483646) + 1
     this.acc = 0
     const lift = groundClearance(this.quat) - this.pos.y
@@ -73,6 +78,7 @@ export class LooseBall {
   private substep(h: number): void {
     this.vel.y -= GRAVITY * h
     this.pos.addScaledVector(this.vel, h)
+    this.holdLane()
     const w = this.angVel.length()
     if (w > 1e-5) {
       tmpQ.setFromAxisAngle(tmpAxis.copy(this.angVel).divideScalar(w), w * h)
@@ -119,6 +125,24 @@ export class LooseBall {
       this.quat.copy(flatQ)
       this.pos.y = BALL_RADII.short
       this.resting = true
+    }
+  }
+
+  /** A kick that already passed the uprights stays on that side of them. */
+  private holdLane(): void {
+    const lane = this.lane
+    if (!lane) return
+    if (this.pos.x < lane.minX) {
+      this.pos.x = lane.minX
+      if (this.vel.x < 0) this.vel.x = 0
+    }
+    if (this.pos.z < lane.minZ) {
+      this.pos.z = lane.minZ
+      if (this.vel.z < 0) this.vel.z = 0
+    }
+    if (this.pos.z > lane.maxZ) {
+      this.pos.z = lane.maxZ
+      if (this.vel.z > 0) this.vel.z = 0
     }
   }
 }

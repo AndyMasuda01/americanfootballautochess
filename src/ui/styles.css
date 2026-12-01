@@ -918,6 +918,13 @@ button {
   background: rgba(0, 0, 0, 0.2);
   cursor: default;
 }
+.card.is-owned {
+  border-color: #b8f6ff;
+  box-shadow:
+    0 0 0 1px rgba(190, 245, 255, 0.95),
+    0 0 12px 2px rgba(80, 210, 255, 0.9),
+    0 4px 0 rgba(0, 0, 0, 0.4);
+}
 .card.is-upgrade {
   animation: upgradeGlow 1s ease-in-out infinite alternate;
 }

@@ -1,3 +1,4 @@
+import { jukeUsesSpin as spinRoll } from '../../sim/jukeSpin.ts'
 import type { ActionEvent, FieldUnit, PlayResolution } from '../../sim/types.ts'
 import type { ClipName } from './clips.ts'
 
@@ -29,15 +30,8 @@ const ONE_SHOT: Partial<Record<ActionEvent['kind'], { actor: number; clip: ClipN
   td: [{ actor: 0, clip: 'spike', lead: 0, tail: 1.0 }],
 }
 
-/** ~1 in 5 broken tackles play the spin clip instead of the side-step juke. Deterministic for replays. */
-const SPIN_CHANCE = 20
-
 function jukeUsesSpin(a: ActionEvent): boolean {
-  let h = (Math.floor(a.t * 1000) ^ Math.floor(a.impact * 97)) >>> 0
-  for (const uid of a.actors) {
-    for (let i = 0; i < uid.length; i++) h = (Math.imul(h, 31) + uid.charCodeAt(i)) >>> 0
-  }
-  return h % 100 < SPIN_CHANCE
+  return spinRoll(a.t, a.impact, a.actors)
 }
 
 /**
@@ -53,7 +47,8 @@ export function buildActionIndex(play: Pick<PlayResolution, 'actions'>): Map<str
       const uid = a.actors[s.actor]
       if (!uid) continue
       const spin = a.kind === 'juke' && s.clip === 'juke' && jukeUsesSpin(a)
-      const clip: ClipName = spin ? 'spin' : s.clip
+      // From the sideline, the positive-yaw clip reads clockwise and belongs on a dodge to the carrier's left.
+      const clip: ClipName = spin ? (a.cut === 1 ? 'spin' : 'spin_cw') : s.clip
       const lead = spin ? 0.12 : s.lead
       const tail = spin ? 0.48 : s.tail
       const list = index.get(uid) ?? []

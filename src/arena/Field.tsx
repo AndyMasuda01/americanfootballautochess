@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import { drawGflShield } from '../brand/gflShield.ts'
-import { FIELD_WIDTH } from '../sim/field.ts'
+import { FIELD_CENTER_Y, FIELD_MAX_X, FIELD_MIN_X, FIELD_WIDTH, GOAL_POST } from '../sim/field.ts'
+import { toon } from './athlete/materials.ts'
 import { fieldToWorld } from './coords.ts'
 
 const PX_PER_YARD = 18
@@ -118,6 +119,67 @@ export function Field({ homeName = 'HOME', awayName = 'AWAY', homeColor = '#1d4f
         <planeGeometry args={[LEN + 60, FIELD_WIDTH + 80]} />
         <meshLambertMaterial color="#5d5a66" />
       </mesh>
+      <GoalPost fieldX={FIELD_MAX_X} outward={1} />
+      <GoalPost fieldX={FIELD_MIN_X} outward={-1} />
+    </group>
+  )
+}
+
+const postMat = toon('#ffe14a', '#6a4e08')
+
+/** A rounded tube. Cylinder geometry points up the local Y axis. */
+function Pole({ x1, y1, z1, x2, y2, z2, radius }: { x1: number; y1: number; z1: number; x2: number; y2: number; z2: number; radius: number }) {
+  const { length, position, quaternion } = useMemo(() => {
+    const dir = new THREE.Vector3(x2 - x1, y2 - y1, z2 - z1)
+    const length = Math.max(0.05, dir.length())
+    const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize())
+    const position: [number, number, number] = [(x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2]
+    return { length, position, quaternion }
+  }, [x1, y1, z1, x2, y2, z2])
+  return (
+    <mesh position={position} quaternion={quaternion} material={postMat} castShadow>
+      <cylinderGeometry args={[radius, radius, length, 20]} />
+    </mesh>
+  )
+}
+
+function Knob({ position, radius, scale }: { position: [number, number, number]; radius: number; scale?: [number, number, number] }) {
+  return (
+    <mesh position={position} scale={scale} material={postMat} castShadow>
+      <sphereGeometry args={[radius, 18, 14]} />
+    </mesh>
+  )
+}
+
+/**
+ * Chunky yellow gooseneck. The opening stays on the real uprights and crossbar so kicks still
+ * pass through or sail wide of the posts. `outward` is +1 behind the far end zone, -1 behind the near one.
+ */
+function GoalPost({ fieldX, outward }: { fieldX: number; outward: 1 | -1 }) {
+  const [px, pz] = fieldToWorld(fieldX, FIELD_CENTER_Y)
+  const half = GOAL_POST.halfWidth
+  // Sit the bar a little high and the uprights a little wide so the fat tubes don't eat the opening.
+  const bar = GOAL_POST.crossbar + 0.55
+  const top = bar + 13
+  const pole = 0.26
+  const left = pz - half - 0.08
+  const right = pz + half + 0.08
+  const baseX = px + outward * 3.6
+  const elbowY = 2.6
+  return (
+    <group>
+      <Knob position={[baseX, 0.38, pz]} radius={0.78} scale={[1.15, 0.42, 1.15]} />
+      <Pole x1={baseX} y1={0.4} z1={pz} x2={baseX} y2={elbowY} z2={pz} radius={0.48} />
+      <Knob position={[baseX, elbowY, pz]} radius={0.62} />
+      <Pole x1={baseX} y1={elbowY} z1={pz} x2={px} y2={bar} z2={pz} radius={0.4} />
+      <Knob position={[px, bar, pz]} radius={0.42} />
+      <Pole x1={px} y1={bar} z1={left} x2={px} y2={bar} z2={right} radius={pole} />
+      <Pole x1={px} y1={bar} z1={left} x2={px} y2={top} z2={left} radius={pole} />
+      <Pole x1={px} y1={bar} z1={right} x2={px} y2={top} z2={right} radius={pole} />
+      <Knob position={[px, bar, left]} radius={0.36} />
+      <Knob position={[px, bar, right]} radius={0.36} />
+      <Knob position={[px, top, left]} radius={0.5} />
+      <Knob position={[px, top, right]} radius={0.5} />
     </group>
   )
 }

@@ -49,6 +49,32 @@ describe('LooseBall', () => {
     expect(ball.pos.x).toBeLessThan(25)
   })
 
+  it('a field goal stays on the side of the uprights it already took', () => {
+    const half = 3.08
+    const postX = 60
+    const made = new LooseBall()
+    made.launch(new THREE.Vector3(68, 1.2, 1), new THREE.Vector3(-18, 3, -10), new THREE.Quaternion(), new THREE.Vector3(4, 0, 12), 5, {
+      minX: postX,
+      minZ: -half,
+      maxZ: half,
+    })
+    run(made, 3, (b) => {
+      expect(b.pos.x).toBeGreaterThanOrEqual(postX - 1e-4)
+      expect(b.pos.z).toBeGreaterThanOrEqual(-half - 1e-4)
+      expect(b.pos.z).toBeLessThanOrEqual(half + 1e-4)
+    })
+    const miss = new LooseBall()
+    miss.launch(new THREE.Vector3(68, 1.2, 6), new THREE.Vector3(-12, 2, -16), new THREE.Quaternion(), new THREE.Vector3(2, 0, 8), 11, {
+      minX: postX,
+      minZ: half,
+      maxZ: 30,
+    })
+    run(miss, 3, (b) => {
+      expect(b.pos.x).toBeGreaterThanOrEqual(postX - 1e-4)
+      expect(b.pos.z).toBeGreaterThanOrEqual(half - 1e-4)
+    })
+  })
+
   it('is deterministic for a seed', () => {
     const make = () => {
       const b = new LooseBall()

@@ -303,7 +303,7 @@ export function CombatLog({ log }: { log: CombatLogEntry[] }) {
 const TIPS: { round: number; text: string }[] = [
   { round: 1, text: '<b>Buy</b> an athlete, then <b>drag</b> it from the bench onto a hex. Hexes are color-coded by role: put receivers on WIDE, linemen on LINE.' },
   { round: 2, text: 'Every athlete plays <b>both ways</b>. Switch to <b>Defense</b> (Tab) and place someone there too: empty spots are filled by weak walk-ons.' },
-  { round: 3, text: 'Three copies merge into a <b>★★</b> athlete. Cards glowing gold will upgrade when bought.' },
+  { round: 3, text: 'Three copies merge into a <b>★★</b> athlete, and two of those make a <b>★★★</b>. Cards glowing gold will upgrade when bought.' },
   { round: 4, text: 'Pick your <b>play calls</b> (bottom left). Each diagram is drawn from your real lineup; the counters line says what it beats.' },
   { round: 5, text: '<b>Buy XP</b> (F) to field more athletes and see rarer tiers in the shop. Hover the odds strip for the full table.' },
   { round: 6, text: 'Click a coach in the lobby list to <b>scout</b> their board before you lock in your calls.' },

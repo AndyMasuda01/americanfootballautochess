@@ -2,7 +2,7 @@ import { ATHLETE_BY_ID, ATHLETES_BY_COST } from '../data/athletes.ts'
 import { RULES } from '../data/rules.fixture.ts'
 import { benchOf, uniqueInstanceId } from './formation.ts'
 import { shopOddsForLevel } from './leveling.ts'
-import { mergeAll, wouldUpgradeTo, type MergeEvent } from './merge.ts'
+import { copiesInStar, mergeAll, wouldUpgradeTo, type MergeEvent } from './merge.ts'
 import { passiveTotals } from './passives.ts'
 import { buyFromPool, poolAvailable } from './pool.ts'
 import { createRng, type Rng } from './rng.ts'
@@ -193,7 +193,7 @@ export function buyOffer(coach: CoachState, shop: ShopState, pool: PoolState, of
 export function sellValue(definitionId: string, stars: number): number {
   const def = ATHLETE_BY_ID[definitionId]
   if (!def) return 0
-  const copies = 3 ** (stars - 1)
+  const copies = copiesInStar(stars)
   const raw = def.cost * copies * RULES.sellRefundRatio
   return stars > 1 && def.cost > 1 ? raw - 1 : raw
 }
@@ -213,7 +213,7 @@ export function sellInstance(
   delete offense[instanceId]
   delete defense[instanceId]
   const roster = coach.board.roster.filter((r) => r.instanceId !== instanceId)
-  const copies = 3 ** (inst.stars - 1)
+  const copies = copiesInStar(inst.stars)
   return {
     coach: { ...coach, gold: coach.gold + refund, board: { roster, offense, defense } },
     pool: { ...pool, [inst.definitionId]: (pool[inst.definitionId] ?? 0) + copies },

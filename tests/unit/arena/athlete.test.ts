@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { jukeUsesSpin, spinDodge } from '../../../src/sim/jukeSpin.ts'
 import { buildActionIndex, desiredAnim, isEngaged, type AnimInput } from '../../../src/arena/athlete/animState.ts'
 import { CLIP_NAMES, getClips, LOOPING } from '../../../src/arena/athlete/clips.ts'
 import { ATHLETE_LOOKS, lookForAthlete, walkOnLook } from '../../../src/data/athleteLooks.ts'
@@ -25,7 +26,7 @@ describe('chibi clips', () => {
 
   it('locomotion and idle loops; one-shots do not', () => {
     for (const n of ['idle', 'jog', 'run', 'sprint', 'backpedal', 'celebrate'] as const) expect(LOOPING[n]).toBe(true)
-    for (const n of ['throw', 'catch', 'tackle', 'fall', 'kick', 'spike', 'juke', 'spin'] as const) expect(LOOPING[n]).toBe(false)
+    for (const n of ['throw', 'catch', 'tackle', 'fall', 'kick', 'spike', 'juke', 'spin', 'spin_cw'] as const) expect(LOOPING[n]).toBe(false)
   })
 })
 
@@ -96,12 +97,39 @@ describe('animator state machine', () => {
   })
 
   it('some jukes present as a spin clip, and the choice is stable across rebuilds', () => {
-    const jukes = Array.from({ length: 40 }, (_, i) => ev('juke', 1 + i * 0.17, [`rb_${i}`, `lb_${i}`]))
+    const jukes = Array.from({ length: 40 }, (_, i) => ({ ...ev('juke', 1 + i * 0.17, [`rb_${i}`, `lb_${i}`]), cut: (i % 2 === 0 ? 1 : -1) as 1 | -1 }))
     const idx = buildActionIndex({ actions: jukes })
     const clips = jukes.map((a) => idx.get(a.actors[0]!)![0]!.clip)
-    expect(clips.some((c) => c === 'spin')).toBe(true)
+    expect(clips.some((c) => c === 'spin' || c === 'spin_cw')).toBe(true)
     expect(clips.some((c) => c === 'juke')).toBe(true)
-    expect(clips.filter((c) => c === 'spin').length).toBeLessThan(jukes.length / 2)
+    expect(clips.filter((c) => c === 'spin' || c === 'spin_cw').length).toBeLessThan(jukes.length / 2)
     expect(buildActionIndex({ actions: jukes }).get(jukes[0]!.actors[0]!)![0]!.clip).toBe(clips[0])
+  })
+
+  it('left-cut spins clockwise and right-cut spins counterclockwise', () => {
+    // Hash until we get a spin presentation for a fixed event signature.
+    const left = Array.from({ length: 80 }, (_, i) => ({ ...ev('juke', 2 + i * 0.11, [`spinL_${i}`, 'lb']), cut: 1 as const }))
+    const right = Array.from({ length: 80 }, (_, i) => ({ ...ev('juke', 2 + i * 0.11, [`spinR_${i}`, 'lb']), cut: -1 as const }))
+    const leftSpins = buildActionIndex({ actions: left })
+    const rightSpins = buildActionIndex({ actions: right })
+    const leftClip = left.map((a) => leftSpins.get(a.actors[0]!)![0]!.clip).find((c) => c.startsWith('spin'))
+    const rightClip = right.map((a) => rightSpins.get(a.actors[0]!)![0]!.clip).find((c) => c.startsWith('spin'))
+    expect(leftClip).toBe('spin')
+    expect(rightClip).toBe('spin_cw')
+  })
+
+  it('spin dodges split left and right', () => {
+    let left = 0
+    let right = 0
+    for (let i = 0; i < 400; i++) {
+      const actors = [`rb_${i}`, 'lb']
+      if (!jukeUsesSpin(i, 0.5, actors)) continue
+      if (spinDodge(i, 0.5, actors) === 1) left++
+      else right++
+    }
+    const total = left + right
+    expect(total).toBeGreaterThan(40)
+    expect(left / total).toBeGreaterThan(0.35)
+    expect(right / total).toBeGreaterThan(0.35)
   })
 })

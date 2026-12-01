@@ -20,6 +20,7 @@ export const CLIP_NAMES = [
   'catch',
   'juke',
   'spin',
+  'spin_cw',
   'tackle',
   'dive',
   'fall',
@@ -45,6 +46,7 @@ export const LOOPING: Record<ClipName, boolean> = {
   catch: false,
   juke: false,
   spin: false,
+  spin_cw: false,
   tackle: false,
   dive: false,
   fall: false,
@@ -184,13 +186,32 @@ export function getClips(baseHipsY: number): Map<ClipName, THREE.AnimationClip> 
     { hipsY: 0, spine: [0, 0, -0.3], legL: [0, 0, 0.6], legR: [0, 0, -0.6], armL: [-0.1, 0, -0.6], armR: [0.1, 0, 0.6], forearmL: [0, 0, 1.2], forearmR: [0, 0, 1.2] },
   ], B))
   // Full 360° hips yaw in steps under π so quaternion slerp keeps spinning the same way.
-  m.set('spin', clip('spin', [0, 0.12, 0.28, 0.44, 0.6], [
+  // +Y reads clockwise from the sideline camera, so `spin` is the left dodge and `spin_cw` the right dodge.
+  const spinTimes = [0, 0.12, 0.28, 0.44, 0.6]
+  const spinCcw: Pose[] = [
     { hipsY: -0.12, hips: [0, 0, 0], spine: [0, 0, -0.35], head: [0, 0, 0.15], legL: [0, 0, 0.55], shinL: [0, 0, -0.7], legR: [0, 0, -0.35], shinR: [0, 0, -0.5], armL: [-0.5, 0, 0.9], armR: [0.35, 0, 1.1], forearmL: [0, 0, 1.1], forearmR: [0, 0, 0.9] },
     { hipsY: -0.2, hips: [0, 1.4, 0], spine: [0, 0.15, -0.4], head: [0, -0.1, 0.2], legL: [0.15, 0, 0.25], shinL: [0, 0, -0.55], legR: [-0.1, 0, 0.65], shinR: [0, 0, -0.85], armL: [-0.7, 0, 1.2], armR: [0.55, 0, 0.6], forearmL: [0, 0, 1.0], forearmR: [0, 0, 1.1] },
     { hipsY: -0.22, hips: [0, 2.9, 0], spine: [0, 0, -0.45], head: [0, 0.1, 0.25], legL: [-0.1, 0, 0.7], shinL: [0, 0, -0.9], legR: [0.15, 0, 0.2], shinR: [0, 0, -0.5], armL: [-0.4, 0, 0.7], armR: [0.75, 0, 1.15], forearmL: [0, 0, 1.15], forearmR: [0, 0, 0.85] },
     { hipsY: -0.16, hips: [0, 4.5, 0], spine: [0, -0.12, -0.35], head: [0, 0.05, 0.15], legL: [0.1, 0, 0.2], shinL: [0, 0, -0.45], legR: [-0.05, 0, 0.55], shinR: [0, 0, -0.7], armL: [-0.55, 0, 1.0], armR: [0.4, 0, 0.85], forearmL: [0, 0, 1.05], forearmR: [0, 0, 1.0] },
     { hipsY: 0, hips: [0, Math.PI * 2, 0], spine: [0, 0, -0.3], legL: [0, 0, 0.55], legR: [0, 0, -0.55], armL: [-0.1, 0, -0.5], armR: [0.1, 0, 0.55], forearmL: [0, 0, 1.2], forearmR: [0, 0, 1.2] },
-  ], B))
+  ]
+  const flipYaw = (e: Euler3 | undefined): Euler3 | undefined => (e ? [e[0], -e[1], e[2]] : undefined)
+  const spinCw: Pose[] = spinCcw.map((p) => ({
+    ...p,
+    hips: flipYaw(p.hips),
+    spine: flipYaw(p.spine),
+    head: flipYaw(p.head),
+    legL: p.legR,
+    legR: p.legL,
+    shinL: p.shinR,
+    shinR: p.shinL,
+    armL: p.armR ? ([-p.armR[0], p.armR[1], p.armR[2]] as Euler3) : undefined,
+    armR: p.armL ? ([-p.armL[0], p.armL[1], p.armL[2]] as Euler3) : undefined,
+    forearmL: p.forearmR,
+    forearmR: p.forearmL,
+  }))
+  m.set('spin', clip('spin', spinTimes, spinCcw, B))
+  m.set('spin_cw', clip('spin_cw', spinTimes, spinCw, B))
   m.set('tackle', clip('tackle', [0, 0.18, 0.4, 0.6], [
     { hipsY: -0.2, spine: [0, 0, -0.6], armL: [-0.2, 0, 1.6], armR: [0.2, 0, 1.6], legL: [0, 0, 0.7], legR: [0, 0, -0.5], shinL: [0, 0, -0.8] },
     { hipsY: -0.35, spine: [0, 0, -1.35], head: [0, 0, 1.0], armL: [-0.5, 0, 2.6], armR: [0.5, 0, 2.6], forearmL: [0.6, 0, 0.3], forearmR: [-0.6, 0, 0.3], legL: [0, 0, -0.4], legR: [0, 0, -0.9] },

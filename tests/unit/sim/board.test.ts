@@ -7,11 +7,11 @@ import { allHexes, BOARD_COLS, BOARD_ROWS, fitScale, hexNeighbors, roleFit, role
 import { buyXp, gainXp, shopOddsForLevel } from '../../../src/sim/leveling.ts'
 import { buildLineup } from '../../../src/sim/lineup.ts'
 import { createCoach, pairCoachesForRound } from '../../../src/sim/match.ts'
-import { mergeAll, wouldUpgradeTo } from '../../../src/sim/merge.ts'
+import { copiesTowardNextStar, mergeAll, wouldUpgradeTo } from '../../../src/sim/merge.ts'
 import { createInitialPool } from '../../../src/sim/pool.ts'
 import { createRng } from '../../../src/sim/rng.ts'
 import { teamModsFor } from '../../../src/sim/schemes.ts'
-import { baseIncome, buyOffer, createShopOffers, initShop, interestGold, nextStreak, refreshShopForRound, rerollShop, roundIncome, sellValue, streakBonus, toggleOfferLock, toggleShopLock } from '../../../src/sim/shop.ts'
+import { baseIncome, buyOffer, createShopOffers, initShop, interestGold, nextStreak, refreshShopForRound, rerollShop, roundIncome, sellInstance, sellValue, streakBonus, toggleOfferLock, toggleShopLock } from '../../../src/sim/shop.ts'
 import type { AthleteInstance, CoachState } from '../../../src/sim/types.ts'
 
 function coachWith(defs: string[], level = 9, gold = 0): CoachState {
@@ -105,16 +105,38 @@ describe('star merge', () => {
     expect(Object.values(coach.board.offense)).toEqual([{ col: 0, row: 0 }])
   })
 
-  it('cascades to 3 stars', () => {
+  it('two 2-stars become a 3-star', () => {
     const roster: AthleteInstance[] = [
       { instanceId: 'a', definitionId: 'wr_lane', stars: 2 },
       { instanceId: 'b', definitionId: 'wr_lane', stars: 2 },
+    ]
+    const { coach, merges } = mergeAll({ ...createCoach('x', 'X'), board: { roster, offense: {}, defense: {} } })
+    expect(merges.map((m) => m.stars)).toEqual([3])
+    expect(coach.board.roster.map((r) => r.stars)).toEqual([3])
+  })
+
+  it('one 2-star plus three 1-stars cascades to a 3-star', () => {
+    const roster: AthleteInstance[] = [
+      { instanceId: 'a', definitionId: 'wr_lane', stars: 2 },
       { instanceId: 'c1', definitionId: 'wr_lane', stars: 1 },
       { instanceId: 'c2', definitionId: 'wr_lane', stars: 1 },
       { instanceId: 'c3', definitionId: 'wr_lane', stars: 1 },
     ]
     const { coach } = mergeAll({ ...createCoach('x', 'X'), board: { roster, offense: {}, defense: {} } })
     expect(coach.board.roster.map((r) => r.stars)).toEqual([3])
+  })
+
+  it('buying the copy that finishes a second pair previews a 3-star', () => {
+    const roster: AthleteInstance[] = [
+      { instanceId: 'a', definitionId: 'wr_lane', stars: 2 },
+      { instanceId: 'b', definitionId: 'wr_lane', stars: 1 },
+      { instanceId: 'c', definitionId: 'wr_lane', stars: 1 },
+    ]
+    const c = { ...createCoach('x', 'X'), board: { roster, offense: {}, defense: {} } }
+    expect(wouldUpgradeTo(c, 'wr_lane')).toBe(3)
+    expect(copiesTowardNextStar(c, 'wr_lane')).toEqual({ have: 2, need: 3 })
+    const held = { ...createCoach('x', 'X'), board: { roster: roster.slice(0, 1), offense: {}, defense: {} } }
+    expect(copiesTowardNextStar(held, 'wr_lane')).toEqual({ have: 1, need: 2 })
   })
 
   it('a buy that completes a merge is allowed with a full bench', () => {
@@ -132,7 +154,24 @@ describe('star merge', () => {
   it('sell value scales with stars', () => {
     expect(sellValue('wr_lane', 1)).toBe(1)
     expect(sellValue('wr_lane', 2)).toBe(3)
+    expect(sellValue('wr_lane', 3)).toBe(6)
     expect(sellValue('qb_eli', 2)).toBe(3 * 3 - 1)
+    expect(sellValue('qb_eli', 3)).toBe(3 * 6 - 1)
+  })
+
+  it('selling a 3-star returns six copies to the pool', () => {
+    const c = {
+      ...createCoach('x', 'X'),
+      board: { roster: [{ instanceId: 'a', definitionId: 'wr_lane', stars: 3 as const }], offense: {}, defense: {} },
+    }
+    const pool = createInitialPool()
+    const before = pool['wr_lane'] ?? 0
+    const res = sellInstance(c, pool, 'a')
+    expect(res).not.toHaveProperty('error')
+    if (!('error' in res)) {
+      expect(res.refund).toBe(6)
+      expect(res.pool['wr_lane']).toBe(before + 6)
+    }
   })
 })
 

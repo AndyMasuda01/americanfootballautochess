@@ -235,6 +235,8 @@ export type ActionEvent = {
   y: number
   /** 0..1 how big the moment is; drives hit-stop, shake and camera. */
   impact: number
+  /** Juke cut relative to the carrier's facing: +1 = their left, -1 = their right. */
+  cut?: 1 | -1
 }
 
 /** Field coordinates in yards: x = distance from the offense's own goal line (attacks +x), y = 0..53.3 sideline to sideline. */

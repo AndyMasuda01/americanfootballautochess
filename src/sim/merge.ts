@@ -6,10 +6,22 @@ function placementScore(board: BoardState, id: string): number {
   return (id in board.offense ? 2 : 0) + (id in board.defense ? 1 : 0)
 }
 
+/** How many 1-star copies are invested in a unit of this star level. 2★ is three copies; 3★ is two of those. */
+export function copiesInStar(stars: number): number {
+  if (stars <= 1) return 1
+  if (stars === 2) return 3
+  return 6
+}
+
+/** Copies at this star level required to merge into the next star. */
+function copiesToMerge(stars: 1 | 2): number {
+  return stars === 1 ? 3 : 2
+}
+
 /**
- * Combine every set of 3 copies of the same athlete at the same star level into one copy a star higher.
+ * Three 1-stars become a 2-star. Two 2-stars become a 3-star.
  * The merged athlete keeps any board positions the originals held (offense and defense separately).
- * Cascades (three 2-stars become a 3-star).
+ * Cascades in the same pass.
  */
 export function mergeAll(coach: CoachState): { coach: CoachState; merges: MergeEvent[] } {
   let board = coach.board
@@ -24,14 +36,15 @@ export function mergeAll(coach: CoachState): { coach: CoachState; merges: MergeE
       list.push(inst)
       groups.set(key, list)
     }
-    const ready = [...groups.values()].find((g) => g.length >= 3)
+    const ready = [...groups.values()].find((g) => g.length >= copiesToMerge(g[0]!.stars as 1 | 2))
     if (!ready) break
 
-    const trio = [...ready]
+    const take = copiesToMerge(ready[0]!.stars as 1 | 2)
+    const chosen = [...ready]
       .sort((a, b) => placementScore(board, b.instanceId) - placementScore(board, a.instanceId))
-      .slice(0, 3)
-    const keeper = trio[0]!
-    const others = trio.slice(1)
+      .slice(0, take)
+    const keeper = chosen[0]!
+    const others = chosen.slice(1)
     const offense = { ...board.offense }
     const defense = { ...board.defense }
 
@@ -68,17 +81,25 @@ export function ownedCopies(coach: CoachState, definitionId: string): OwnedCopie
   return out
 }
 
-/** Star level that buying one more copy would create (0 if none). */
+/** Star level that buying one more 1-star copy would create (0 if none). */
 export function wouldUpgradeTo(coach: CoachState, definitionId: string): 0 | 2 | 3 {
   const owned = ownedCopies(coach, definitionId)
-  if (owned.oneStar >= 2) {
-    return owned.twoStar >= 2 ? 3 : 2
+  if (owned.oneStar < 2) return 0
+  let one = owned.oneStar + 1
+  let two = owned.twoStar
+  while (one >= 3) {
+    one -= 3
+    two += 1
   }
-  return 0
+  return two >= 2 ? 3 : 2
 }
 
-/** Progress toward the next star for display, e.g. 2 of 3. */
-export function copiesTowardNextStar(coach: CoachState, definitionId: string): { have: number; need: 3 } {
+/**
+ * Pips toward the next star. Loose 1-stars fill 3 pips. A held 2-star with no loose
+ * 1-stars fills 2 pips toward the 3-star.
+ */
+export function copiesTowardNextStar(coach: CoachState, definitionId: string): { have: number; need: 2 | 3 } {
   const owned = ownedCopies(coach, definitionId)
+  if (owned.twoStar >= 1 && owned.oneStar % 3 === 0) return { have: Math.min(owned.twoStar, 2), need: 2 }
   return { have: owned.oneStar % 3, need: 3 }
 }

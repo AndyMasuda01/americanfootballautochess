@@ -5,7 +5,7 @@ import { SCHEMES } from '../../data/schemes.ts'
 import { maxLevel, shopOddsForLevel, xpToNext } from '../../sim/leveling.ts'
 import { copiesTowardNextStar, wouldUpgradeTo } from '../../sim/merge.ts'
 import { boardCap, passiveTotals } from '../../sim/passives.ts'
-import { interestGold } from '../../sim/shop.ts'
+import { interestGold, sellValue } from '../../sim/shop.ts'
 import type { CoachState, CostTier, ShopState } from '../../sim/types.ts'
 import { Portrait } from '../AthleteTooltip.tsx'
 import { getUi, setUi, useUi } from '../uiStore.ts'
@@ -59,6 +59,8 @@ export function ShopBar({ coach, shop, dispatch, disabled = false }: { coach: Co
   const totals = passiveTotals(coach)
   const interest = interestGold(coach.gold, totals.interestPer)
   const freeReroll = coach.freeRerolls > 0
+  const dragInst = dragging ? coach.board.roster.find((r) => r.instanceId === dragging) : null
+  const sellGold = dragInst ? sellValue(dragInst.definitionId, dragInst.stars) : null
   return (
     <div className={`shopbar panel${overShop && dragging ? ' is-sell-target' : ''}`} data-shop-drop data-testid="shop-bar">
       <div className="shopbar__left">
@@ -86,17 +88,24 @@ export function ShopBar({ coach, shop, dispatch, disabled = false }: { coach: Co
           if (!offer) return <div key={i} className="card is-empty" data-testid={`shop-offer-${i}`} />
           const def = ATHLETE_BY_ID[offer.athleteDefinitionId]!
           const upgrade = wouldUpgradeTo(coach, def.id)
+          const owned = coach.board.roster.some((r) => r.definitionId === def.id)
           const copies = copiesTowardNextStar(coach, def.id)
           const tags = def.schemeTags.map((t) => SCHEMES.find((s) => s.tag === t)?.name ?? t).join(' • ')
           return (
             <div key={offer.offerId} className={`card-slot${offer.locked ? ' is-locked' : ''}`}>
               <button
-                className={`card${upgrade ? ' is-upgrade' : ''}${offer.locked ? ' is-locked' : ''}`}
+                className={`card${upgrade ? ' is-upgrade' : ''}${owned ? ' is-owned' : ''}${offer.locked ? ' is-locked' : ''}`}
+                data-owned={owned ? 'true' : undefined}
+                title={owned ? `${def.displayName} is already on your roster` : undefined}
                 style={{ ['--tier' as string]: TIER_COLORS[def.cost] }}
                 data-testid={`shop-offer-${i}`}
                 data-tier={def.cost}
                 disabled={disabled || coach.gold < offer.cost}
-                onClick={() => dispatch({ type: 'buy', offerId: offer.offerId })}
+                onClick={() => {
+                  dispatch({ type: 'buy', offerId: offer.offerId })
+                  const h = getUi().hover
+                  if (h?.kind === 'definition' && h.definitionId === def.id) setUi({ hover: null })
+                }}
                 onPointerEnter={(e) => setUi({ hover: { kind: 'definition', definitionId: def.id, x: e.clientX, y: e.clientY - 200 } })}
                 onPointerLeave={() => {
                   const h = getUi().hover
@@ -117,8 +126,8 @@ export function ShopBar({ coach, shop, dispatch, disabled = false }: { coach: Co
                   </span>
                   <span className="card__tags">{tags}</span>
                   <div className="card__foot">
-                    <span className="copies" title={`${copies.have}/3 copies toward the next star`}>
-                      {[0, 1, 2].map((k) => (
+                    <span className="copies" title={`${copies.have}/${copies.need} copies toward the next star`}>
+                      {Array.from({ length: copies.need }, (_, k) => (
                         <i key={k} className={k < copies.have ? 'is-have' : ''} />
                       ))}
                     </span>
@@ -158,7 +167,11 @@ export function ShopBar({ coach, shop, dispatch, disabled = false }: { coach: Co
           {shop.locked ? '🔒 Locked' : '🔓 Lock shop'}
         </button>
       </div>
-      {overShop && dragging && <div className="shopbar__sell">Drop to sell</div>}
+      {overShop && dragging && (
+        <div className="shopbar__sell" data-testid="sell-drop">
+          {sellGold !== null ? `Sell for ${sellGold}g` : 'Drop to sell'}
+        </div>
+      )}
     </div>
   )
 }
