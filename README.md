@@ -2,12 +2,16 @@
 
 Browser American-football auto-battler in the style of TFT. You play an 8-coach lobby (you plus 7 AI) with a shared shop pool, two-way rosters on 7×4 hex boards, and TFT leveling and odds. Offensive series play out as 3D chibi football and chip Franchise HP.
 
+**Play online:** [andymasuda01.github.io/americanfootballautochess](https://andymasuda01.github.io/americanfootballautochess/)
+
 ## Quick start
 
 ```bash
 npm install
 npm run dev               # http://localhost:5173
 ```
+
+Production builds deploy to GitHub Pages on every push to `main` (see `.github/workflows/deploy-pages.yml`).
 
 ## Scripts
 
