@@ -6,10 +6,13 @@ import '../ui/styles.css'
 
 const MatchPage = lazy(() => import('../ui/MatchPage.tsx'))
 
+/** Subpath when hosted on GitHub Pages; empty for local `/`. */
+const basename = import.meta.env.BASE_URL.replace(/\/$/, '')
+
 export default function App() {
   return (
     <ErrorBoundary>
-      <BrowserRouter>
+      <BrowserRouter basename={basename || undefined}>
         <Routes>
           <Route path="/" element={<MainMenu />} />
           <Route
