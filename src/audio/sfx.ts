@@ -8,7 +8,6 @@ export type SoundId =
   | 'throw'
   | 'catch'
   | 'cheer'
-  | 'groan'
   | 'aww'
   | 'horn'
   | 'coin'
@@ -51,7 +50,7 @@ function prepareCrowd(c: AudioContext): void {
       })
       .catch(() => {})
   }
-  for (const kind of ['cheer', 'groan', 'aww', 'boo'] as const) {
+  for (const kind of ['cheer', 'aww', 'boo'] as const) {
     loadCrowdReactions(c, kind)
       .then((bufs) => (reactions[kind] = bufs))
       .catch(() => {})
@@ -191,9 +190,6 @@ export function playSound(id: SoundId, intensity = 1): void {
         crowdReaction(c, 'cheer', 0.75, 0, 0)
         crowdReaction(c, 'cheer', 0.4 * intensity, 0.25, 1 + Math.floor(Math.random() * 2))
       } else crowdReaction(c, 'cheer', 0.6 * intensity)
-      break
-    case 'groan':
-      crowdReaction(c, 'groan', 0.55)
       break
     case 'aww':
       crowdReaction(c, 'aww', 0.6)

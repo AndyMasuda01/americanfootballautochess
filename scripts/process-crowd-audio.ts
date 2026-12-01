@@ -69,8 +69,7 @@ const CLIPS: Record<string, Clip> = {
   'cheer-1': { src: 'college', start: 39.3, dur: 9.5, fadeIn: 0.15, fadeOut: 3, lufs: -16 },
   'cheer-2': { src: 'cheer', start: 0, dur: 8, fadeIn: 0.05, fadeOut: 3, lufs: -17, stadium: true },
   'cheer-3': { src: 'cheerClap', start: 10.5, dur: 9, fadeIn: 0.3, fadeOut: 3.5, lufs: -17, stadium: true },
-  'groan-1': { src: 'sigh', start: 0.6, dur: 6.5, fadeIn: 0.05, fadeOut: 2.5, lufs: -18, stadium: true },
-  'groan-2': { src: 'aww', start: 0, dur: 2.1, fadeIn: 0, fadeOut: 0.6, lufs: -18, stadium: true },
+  aww: { src: 'aww', start: 0, dur: 2.1, fadeIn: 0, fadeOut: 0.6, lufs: -18, stadium: true },
   boo: { src: 'boo', start: 0.5, dur: 7, fadeIn: 0.2, fadeOut: 2.5, lufs: -18, stadium: true },
 }
 

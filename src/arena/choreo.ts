@@ -46,7 +46,7 @@ export function beatFor(a: ActionEvent, reducedMotion = false): Beat {
       break
     case 'drop':
     case 'incomplete':
-      Object.assign(base, { sound: 'groan', vfx: ['dust'], crowd: 0.25, stinger: a.kind === 'drop' ? 'DROPPED!' : null })
+      Object.assign(base, { sound: 'aww', vfx: ['dust'], crowd: 0.25, stinger: a.kind === 'drop' ? 'DROPPED!' : null })
       break
     case 'juke':
       Object.assign(base, { vfx: ['speedlines', 'turf'], crowd: 0.65, hitStopMs: 60, stinger: a.impact >= 0.6 ? 'ANKLES!' : null })

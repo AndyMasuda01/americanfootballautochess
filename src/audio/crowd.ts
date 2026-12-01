@@ -4,18 +4,17 @@
  */
 
 export type CrowdBed = 'calm' | 'roar'
-export type CrowdReaction = 'cheer' | 'groan' | 'aww' | 'boo'
+export type CrowdReaction = 'cheer' | 'aww' | 'boo'
 
 const BEDS: Record<CrowdBed, string> = { calm: 'bed-calm', roar: 'bed-roar' }
 export const REACTIONS: Record<CrowdReaction, string[]> = {
   cheer: ['cheer-1', 'cheer-2', 'cheer-3'],
-  groan: ['groan-1', 'groan-2'],
-  /** A short, deflated "awww" (missed kicks). */
-  aww: ['groan-2'],
+  /** A short, deflated "awww" (missed passes and kicks). */
+  aww: ['aww'],
   boo: ['boo'],
 }
 
-export const CROWD_CLIPS: string[] = [...new Set([...Object.values(BEDS), ...Object.values(REACTIONS).flat()])]
+export const CROWD_CLIPS: string[] = [...Object.values(BEDS), ...Object.values(REACTIONS).flat()]
 
 /** Seconds of extra tail on each bed file, folded back over the head so the loop has no seam. */
 const BED_TAIL = 2
