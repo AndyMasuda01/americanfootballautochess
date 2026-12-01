@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react'
-import type { CombatLogEntry, MatchControllerState } from '../../app/matchController.ts'
+import { PASSIVE_PICK_MS, type CombatLogEntry, type MatchControllerState } from '../../app/matchController.ts'
 import type { MatchAction } from '../../app/matchReducer.ts'
 import { updateSettings, useSettings, type PlaybackSpeed } from '../../app/settings.ts'
 import type { CombatInfo } from '../../arena/CombatDirector.tsx'
 import { RULES } from '../../data/rules.fixture.ts'
 import { placedCount } from '../../sim/formation.ts'
-import { boardSizeForLevel } from '../../sim/leveling.ts'
+import { boardCap, offeringForRound, passiveTotals, quarterLabel } from '../../sim/passives.ts'
 import { schemeStatuses } from '../../sim/schemes.ts'
 import type { CoachState, SchemeBreakpointBonus, Side } from '../../sim/types.ts'
 import { setUi, useUi } from '../uiStore.ts'
+import { PassiveTray } from './PassiveOffer.tsx'
 
-function Timer({ endsAt, paused }: { endsAt: number | null; paused: boolean }) {
+function Timer({ endsAt, total, paused }: { endsAt: number | null; total: number; paused: boolean }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 250)
@@ -19,7 +20,7 @@ function Timer({ endsAt, paused }: { endsAt: number | null; paused: boolean }) {
   if (endsAt === null) return null
   const left = Math.max(0, endsAt - now)
   const secs = Math.ceil(left / 1000)
-  const frac = left / RULES.prepTimerMs
+  const frac = Math.min(1, left / total)
   const C = 2 * Math.PI * 18
   return (
     <div className={`timer${secs <= 10 ? ' is-low' : ''}`} data-testid="prep-timer" title={paused ? 'Paused' : 'Auto-ready at zero'}>
@@ -34,7 +35,7 @@ function Timer({ endsAt, paused }: { endsAt: number | null; paused: boolean }) {
 
 export function TopBar({ state, dispatch, paused }: { state: MatchControllerState; dispatch: (a: MatchAction) => void; paused: boolean }) {
   const human = state.match.coaches.find((c) => c.id === state.humanId)!
-  const cap = boardSizeForLevel(human.level)
+  const cap = boardCap(human)
   const side = state.placementSide
   const tab = (s: Side, label: string) => (
     <button className={side === s ? 'is-on' : ''} data-testid={`side-${s}`} onClick={() => dispatch({ type: 'setSide', side: s })}>
@@ -44,15 +45,23 @@ export function TopBar({ state, dispatch, paused }: { state: MatchControllerStat
       </span>
     </button>
   )
+  const quarter = quarterLabel(state.match.round)
+  const offerRound = offeringForRound(state.match.round)
   return (
     <div className="topbar panel">
       <div>
-        <div className="topbar__round" data-testid="round">
-          Round {state.match.round}
+        <div className="topbar__round">
+          <span className={`qbadge${quarter === 'OT' ? ' is-ot' : ''}`} data-testid="quarter" title={quarter === 'OT' ? 'Overtime: stage damage is at its peak' : undefined}>
+            {quarter}
+          </span>
+          <span data-testid="round">Round {state.match.round}</span>
         </div>
-        <div className="topbar__phase">Prep • {state.match.coaches.filter((c) => !c.eliminated).length} alive</div>
+        <div className="topbar__phase">
+          {offerRound?.quarter === 3 ? 'Halftime' : 'Prep'} • {state.match.coaches.filter((c) => !c.eliminated).length} alive
+        </div>
       </div>
-      <Timer endsAt={state.prepEndsAt} paused={paused} />
+      <PassiveTray passives={human.passives} />
+      <Timer endsAt={state.prepEndsAt} total={RULES.prepTimerMs + (offerRound ? PASSIVE_PICK_MS : 0)} paused={paused} />
       <div className="sidetabs" title="Tab to switch">
         {tab('offense', 'Offense')}
         {tab('defense', 'Defense')}
@@ -102,9 +111,10 @@ export function PlayerList({ state, opponentId }: { state: MatchControllerState;
               <div className="player__meta">
                 Lv {c.level}
                 {c.streak >= 2 ? ` • 🔥${c.streak}` : c.streak <= -2 ? ` • ❄${-c.streak}` : ''}
+                <PassiveTray passives={c.passives} small />
               </div>
               <div className={`hpbar${c.hp <= 8 ? ' is-low' : ''}`}>
-                <div style={{ width: `${(Math.max(0, c.hp) / RULES.hpStarting) * 100}%` }} />
+                <div style={{ width: `${Math.min(100, (Math.max(0, c.hp) / RULES.hpStarting) * 100)}%` }} />
               </div>
             </span>
             <span className="player__hp">{Math.max(0, c.hp)}</span>
@@ -123,7 +133,7 @@ function bonusText(b: SchemeBreakpointBonus | undefined): string {
 }
 
 export function Synergies({ coach, side }: { coach: CoachState; side: Side }) {
-  const statuses = schemeStatuses(coach.board, side).sort((a, b) => Number(b.activeBreakpoint !== null) - Number(a.activeBreakpoint !== null) || b.count - a.count)
+  const statuses = schemeStatuses(coach.board, side, passiveTotals(coach).schemeCount).sort((a, b) => Number(b.activeBreakpoint !== null) - Number(a.activeBreakpoint !== null) || b.count - a.count)
   return (
     <div className="synergies panel" data-testid="synergies">
       <div className="players__title">

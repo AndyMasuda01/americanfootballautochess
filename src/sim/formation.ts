@@ -1,6 +1,6 @@
 import { RULES } from '../data/rules.fixture.ts'
 import { isValidHex, sameHex } from './hex.ts'
-import { boardSizeForLevel } from './leveling.ts'
+import { boardCap } from './passives.ts'
 import type { AthleteInstance, BoardState, CoachState, Hex, Side } from './types.ts'
 
 export function createEmptyBoard(): BoardState {
@@ -64,7 +64,7 @@ export function placeOnHex(coach: CoachState, side: Side, instanceId: string, he
 
   if (occupant) {
     delete sideMap[occupant]
-  } else if (Object.keys(sideMap).length >= boardSizeForLevel(coach.level)) {
+  } else if (Object.keys(sideMap).length >= boardCap(coach)) {
     return { error: 'board_full' }
   }
   sideMap[instanceId] = { ...hex }
@@ -84,7 +84,7 @@ export function removeFromSide(coach: CoachState, side: Side, instanceId: string
 }
 
 export function validateBoard(coach: CoachState): boolean {
-  const cap = boardSizeForLevel(coach.level)
+  const cap = boardCap(coach)
   const ids = new Set(coach.board.roster.map((r) => r.instanceId))
   if (ids.size !== coach.board.roster.length) return false
   for (const side of ['offense', 'defense'] as const) {

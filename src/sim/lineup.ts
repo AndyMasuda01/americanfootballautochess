@@ -2,6 +2,7 @@ import { ATHLETE_BY_ID } from '../data/athletes.ts'
 import { RULES } from '../data/rules.fixture.ts'
 import { placedInstances } from './formation.ts'
 import { allHexes, fitScale, hexKey, roleFit, roleForHex } from './hex.ts'
+import { passiveTotals } from './passives.ts'
 import { RATING_KEYS, type TeamMods } from './schemes.ts'
 import type { AthleteDefinition, AthleteInstance, CoachState, FieldUnit, Hex, Ratings, Role, Side } from './types.ts'
 import { WALK_ON_RATINGS, minimumFor } from './walkons.ts'
@@ -11,20 +12,29 @@ export function starMultiplier(def: Pick<AthleteDefinition, 'starScaling'>, star
   return 1 + (base - 1) * def.starScaling
 }
 
-/** Ratings an athlete actually plays with at a role: stars, fit and scheme bonuses applied. */
-export function effectiveRatings(def: AthleteDefinition, stars: number, role: Role, mods?: TeamMods): { ratings: Ratings; fit: number } {
+/** Ratings an athlete actually plays with at a role: stars, fit, passive boost and scheme bonuses applied. */
+export function effectiveRatings(def: AthleteDefinition, stars: number, role: Role, mods?: TeamMods, boost = 0): { ratings: Ratings; fit: number } {
   const fit = roleFit(def, role)
-  const scale = starMultiplier(def, stars) * fitScale(fit)
+  const scale = starMultiplier(def, stars) * fitScale(fit) * (1 + boost)
   const ratings = {} as Ratings
   for (const key of RATING_KEYS) ratings[key] = Math.round(def.ratings[key] * scale + (mods?.ratingBonus[key] ?? 0))
   return { ratings, fit }
+}
+
+/** Percentage rating boost from Star Power (2★+) and Two-Way Stars (placed on both boards). */
+export function passiveBoost(coach: CoachState, inst: AthleteInstance): number {
+  const t = passiveTotals(coach)
+  let boost = 0
+  if (t.starBoost && inst.stars >= 2) boost += t.starBoost
+  if (t.twoWayBoost && coach.board.offense[inst.instanceId] && coach.board.defense[inst.instanceId]) boost += t.twoWayBoost
+  return boost
 }
 
 export function unitFromInstance(coach: CoachState, side: Side, inst: AthleteInstance, hex: Hex, mods?: TeamMods): FieldUnit | null {
   const def = ATHLETE_BY_ID[inst.definitionId]
   if (!def) return null
   const role = roleForHex(side, hex)
-  const { ratings, fit } = effectiveRatings(def, inst.stars, role, mods)
+  const { ratings, fit } = effectiveRatings(def, inst.stars, role, mods, passiveBoost(coach, inst))
   return {
     uid: inst.instanceId,
     team: side,
@@ -101,5 +111,6 @@ export function kickerRating(coach: CoachState): { rating: number; uid: string; 
     const rating = ((def.ratings.power + def.ratings.hands) / 2) * starMultiplier(def, inst.stars)
     if (rating > best.rating) best = { rating, uid: inst.instanceId, name: def.displayName, definitionId: def.id }
   }
-  return best
+  const bonus = passiveTotals(coach).kickBonus
+  return bonus ? { ...best, rating: best.rating + bonus } : best
 }

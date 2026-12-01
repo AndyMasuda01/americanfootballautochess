@@ -144,7 +144,7 @@ describe('economy and leveling', () => {
     expect(streakBonus(3)).toBe(1)
     expect(streakBonus(-5)).toBe(3)
     const c = { ...createCoach('a', 'A'), gold: 20, streak: 2 }
-    expect(roundIncome(c)).toEqual({ base: 5, interest: 2, streak: 1, total: 8 })
+    expect(roundIncome(c)).toEqual({ base: 5, interest: 2, streak: 1, passive: 0, total: 8 })
     expect(nextStreak(2, 'win')).toBe(3)
     expect(nextStreak(2, 'loss')).toBe(-1)
     expect(nextStreak(-2, 'tie')).toBe(0)

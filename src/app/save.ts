@@ -1,4 +1,4 @@
-import type { MatchControllerState } from './matchController.ts'
+import { SAVE_VERSION, type MatchControllerState } from './matchController.ts'
 
 const KEY = 'gridiron.save.v1'
 
@@ -25,7 +25,7 @@ export function loadMatch(s: SaveStore | null = store(), now = Date.now()): Matc
   if (!raw) return null
   try {
     const parsed = JSON.parse(raw) as { remaining: number | null; state: MatchControllerState }
-    if (parsed.state?.version !== 1 || !Array.isArray(parsed.state.match?.coaches)) return null
+    if (parsed.state?.version !== SAVE_VERSION || !Array.isArray(parsed.state.match?.coaches)) return null
     return { ...parsed.state, prepEndsAt: parsed.remaining === null ? null : now + parsed.remaining }
   } catch {
     return null

@@ -13,7 +13,8 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:e2e": "playwright test",
-    "test:balance": "vitest run tests/integration/balance.test.ts",
+    "test:balance": "vitest run tests/integration/balance.test.ts tests/integration/passiveBalance.test.ts",
+    "balance:passives": "node --experimental-strip-types --no-warnings scripts/balance-passives.ts",
     "test:watch": "vitest",
     "art:process": "node scripts/process-sprites.mjs",
     "check": "tsc -b && oxlint && vitest run"

@@ -19,6 +19,8 @@ export type SoundId =
   | 'hike'
   | 'kick'
   | 'boo'
+  | 'offer'
+  | 'passive'
 
 let ctx: AudioContext | null = null
 let master: GainNode | null = null
@@ -193,6 +195,16 @@ export function playSound(id: SoundId, intensity = 1): void {
     case 'kick':
       burst(c, 0.1, 0.6, 700)
       tone(c, 160, 0.1, 'sine', 0.5, 0, 70)
+      break
+    case 'offer':
+      burst(c, 0.9, 0.1, 3000, 'bandpass', 0, 0.8)
+      ;[392, 523, 659].forEach((f, i) => tone(c, f, 0.5, 'triangle', 0.14, 0.12 + i * 0.12))
+      tone(c, 784, 0.9, 'sine', 0.12, 0.5)
+      break
+    case 'passive':
+      ;[659, 880, 1319].forEach((f, i) => tone(c, f, 0.3, 'sine', 0.2, i * 0.05))
+      tone(c, 220, 0.35, 'triangle', 0.25, 0, 330)
+      burst(c, 0.5, 0.14, 7000, 'highpass', 0.05)
       break
   }
 }

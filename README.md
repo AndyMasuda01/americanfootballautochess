@@ -17,8 +17,9 @@ npm run dev               # http://localhost:5173
 | `npm run build` | Typecheck + production build |
 | `npm run check` | Typecheck + lint + all Vitest suites |
 | `npm test` | Vitest unit and integration tests |
-| `npm run test:e2e` | Playwright flows: buy, drag to hex, tooltip, play caller, scouting, combat, save/resume, visual, perf (writes `tests/output/perf.json`) |
-| `npm run test:balance` | Balance harness (set `BALANCE_FULL=1` for 20-match gates) |
+| `npm run test:e2e` | Playwright flows: buy, drag to hex, tooltip, play caller, scouting, passive offerings (Kickoff/Halftime), combat, save/resume, visual, perf (writes `tests/output/perf.json`) |
+| `npm run test:balance` | Balance harness (set `BALANCE_FULL=1` for 20-match gates) plus the passive balance guard |
+| `npm run balance:passives -- 800` | Full passive balance report (`tests/output/passive_balance.json`) |
 | `npm run art:process` | Re-key and crop AI art in `assets/source/athletes` into portraits, face decals, and the manifest |
 
 ## Architecture
@@ -43,5 +44,6 @@ URL params: `?seed=7&startGold=60&startHp=5&coaches=2&shortMatch=1`, and `&resum
 - Coaches trade offensive series, and points become HP damage. The defense can score.
 - Two-way roster plus a shared TFT-style pool.
 - One offensive and one defensive call per round.
-- Series start at the offense's own 25.
+- Series start at the offense's own 25 (the Great Return passive moves it to the 37).
+- A free passive at Kickoff, then a new offering each quarter (2nd Quarter, Halftime, 4th Quarter). Passives stack.
 - Watchability over NFL 1:1 fidelity.

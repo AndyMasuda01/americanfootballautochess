@@ -3,6 +3,7 @@ import { RULES } from '../data/rules.fixture.ts'
 import { benchOf } from './formation.ts'
 import { shopOddsForLevel } from './leveling.ts'
 import { mergeAll, wouldUpgradeTo, type MergeEvent } from './merge.ts'
+import { passiveTotals } from './passives.ts'
 import { buyFromPool, poolAvailable } from './pool.ts'
 import { createRng, type Rng } from './rng.ts'
 import type { AthleteInstance, CoachState, CostTier, PoolState, ShopOffer, ShopState } from './types.ts'
@@ -10,8 +11,8 @@ import type { AthleteInstance, CoachState, CostTier, PoolState, ShopOffer, ShopS
 // ---------------------------------------------------------------------------
 // Income
 
-export function interestGold(gold: number): number {
-  return Math.min(Math.floor(Math.max(0, gold) / RULES.income.interestPer), RULES.income.interestCap)
+export function interestGold(gold: number, per: number = RULES.income.interestPer): number {
+  return Math.min(Math.floor(Math.max(0, gold) / per), RULES.income.interestCap)
 }
 
 export function streakBonus(streak: number): number {
@@ -21,13 +22,15 @@ export function streakBonus(streak: number): number {
   return bonus
 }
 
-export type IncomeBreakdown = { base: number; interest: number; streak: number; total: number }
+export type IncomeBreakdown = { base: number; interest: number; streak: number; passive: number; total: number }
 
 export function roundIncome(coach: CoachState): IncomeBreakdown {
+  const totals = passiveTotals(coach)
   const base = RULES.income.base
-  const interest = interestGold(coach.gold)
+  const interest = interestGold(coach.gold, totals.interestPer)
   const streak = streakBonus(coach.streak)
-  return { base, interest, streak, total: base + interest + streak }
+  const passive = totals.roundGold
+  return { base, interest, streak, passive, total: base + interest + streak + passive }
 }
 
 export function applyRoundIncome(coach: CoachState): CoachState {
@@ -110,9 +113,10 @@ export function rerollShop(
   pool: PoolState,
   seed: number,
 ): { coach: CoachState; shop: ShopState } | { error: 'insufficient_gold' } {
-  if (coach.gold < RULES.rerollCost) return { error: 'insufficient_gold' }
+  const free = coach.freeRerolls > 0
+  if (!free && coach.gold < RULES.rerollCost) return { error: 'insufficient_gold' }
   return {
-    coach: { ...coach, gold: coach.gold - RULES.rerollCost },
+    coach: free ? { ...coach, freeRerolls: coach.freeRerolls - 1 } : { ...coach, gold: coach.gold - RULES.rerollCost },
     shop: {
       offers: createShopOffers(pool, coach.level, seed + (shop.rerollCount + 1) * 7919),
       rerollCount: shop.rerollCount + 1,

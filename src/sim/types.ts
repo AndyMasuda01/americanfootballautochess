@@ -93,7 +93,14 @@ export type CoachState = {
   focusSchemeTags: SchemeTag[]
   personality: AiPersonality
   lastOpponentId: string | null
+  /** Passives taken at each quarter's offering, in pick order. */
+  passives: OwnedPassive[]
+  /** Free rerolls left this round (from passives). */
+  freeRerolls: number
 }
+
+/** A picked passive and the quarter it was taken in (some values scale with the quarter). */
+export type OwnedPassive = { id: string; quarter: 1 | 2 | 3 | 4 }
 
 export type PoolState = Record<string, number>
 

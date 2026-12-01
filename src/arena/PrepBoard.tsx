@@ -5,7 +5,7 @@ import type { TeamColors } from '../data/athleteLooks.ts'
 import { RULES } from '../data/rules.fixture.ts'
 import { benchOf, instanceAt } from '../sim/formation.ts'
 import { allHexes, fitLabel, hexesForRole, ROLE_LABELS, roleFit, roleForHex } from '../sim/hex.ts'
-import { boardSizeForLevel } from '../sim/leveling.ts'
+import { boardCap, passiveTotals } from '../sim/passives.ts'
 import { buildLineup } from '../sim/lineup.ts'
 import { teamModsFor } from '../sim/schemes.ts'
 import type { CoachState, Hex, Role, Side } from '../sim/types.ts'
@@ -177,7 +177,7 @@ function ActorNode({
 }
 
 function WalkOnGhosts({ coach, side }: { coach: CoachState; side: Side }) {
-  const ghosts = useMemo(() => buildLineup(coach, side, teamModsFor(coach.board, side, {})).filter((u) => u.definitionId === null), [coach, side])
+  const ghosts = useMemo(() => buildLineup(coach, side, teamModsFor(coach.board, side, {}, passiveTotals(coach))).filter((u) => u.definitionId === null), [coach, side])
   return (
     <group>
       {ghosts.map((g) => {
@@ -223,7 +223,7 @@ export function PrepBoard({
   const [, force] = useReducer((n: number) => n + 1, 0)
   const bench = benchOf(coach.board)
   const placed = Object.entries(coach.board[side])
-  const cap = boardSizeForLevel(coach.level)
+  const cap = boardCap(coach)
   const full = placed.length >= cap
 
   const targets = new Map<string, [number, number]>()

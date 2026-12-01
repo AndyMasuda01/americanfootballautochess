@@ -1,6 +1,7 @@
 import { ATHLETE_BY_ID } from '../data/athletes.ts'
 import { SCHEMES } from '../data/schemes.ts'
 import { placedInstances } from './formation.ts'
+import type { PassiveTotals } from './passives.ts'
 import type { BoardState, PlayCallModifiers, RatingKey, Ratings, SchemeBreakpointBonus, SchemeDefinition, SchemeTag, Side } from './types.ts'
 
 export const RATING_KEYS: RatingKey[] = ['speed', 'power', 'hands', 'cover', 'block', 'pass', 'vision']
@@ -24,8 +25,11 @@ export function emptyTeamMods(): TeamMods {
   return { ratingBonus: emptyRatings(), passBias: 0, runBias: 0, pressure: 0, coverage: 0, deepThreat: 0, playAction: 0, blitz: 0 }
 }
 
-/** Trait counts count each unique athlete once (TFT style). */
-export function countSchemeTags(board: BoardState, side: Side): Map<SchemeTag, number> {
+/**
+ * Trait counts count each unique athlete once (TFT style). `extra` (System Coach) is added to this side's biggest
+ * fielded scheme, preferring one it pushes onto a new breakpoint.
+ */
+export function countSchemeTags(board: BoardState, side: Side, extra = 0): Map<SchemeTag, number> {
   const seen = new Set<string>()
   const counts = new Map<SchemeTag, number>()
   for (const { inst } of placedInstances(board, side)) {
@@ -34,6 +38,17 @@ export function countSchemeTags(board: BoardState, side: Side): Map<SchemeTag, n
     const def = ATHLETE_BY_ID[inst.definitionId]
     if (!def) continue
     for (const tag of def.schemeTags) counts.set(tag, (counts.get(tag) ?? 0) + 1)
+  }
+  if (extra) {
+    let best: { tag: SchemeTag; score: number } | null = null
+    for (const scheme of SCHEMES) {
+      const n = counts.get(scheme.tag) ?? 0
+      if (scheme.side !== side || n === 0) continue
+      const reaches = scheme.breakpoints.some((bp) => n < bp.count && n + extra >= bp.count)
+      const score = (reaches ? 100 : 0) + n
+      if (!best || score > best.score) best = { tag: scheme.tag, score }
+    }
+    if (best) counts.set(best.tag, counts.get(best.tag)! + extra)
   }
   return counts
 }
@@ -46,8 +61,8 @@ export type SchemeStatus = {
   bonus: SchemeBreakpointBonus | null
 }
 
-export function schemeStatuses(board: BoardState, side: Side): SchemeStatus[] {
-  const counts = countSchemeTags(board, side)
+export function schemeStatuses(board: BoardState, side: Side, extra = 0): SchemeStatus[] {
+  const counts = countSchemeTags(board, side, extra)
   return SCHEMES.filter((s) => s.side === side).map((scheme) => {
     const count = counts.get(scheme.tag) ?? 0
     let active: SchemeDefinition['breakpoints'][number] | null = null
@@ -60,8 +75,8 @@ export function schemeStatuses(board: BoardState, side: Side): SchemeStatus[] {
   })
 }
 
-export function activeSchemeBonuses(board: BoardState, side: Side): SchemeBreakpointBonus[] {
-  return schemeStatuses(board, side)
+export function activeSchemeBonuses(board: BoardState, side: Side, extra = 0): SchemeBreakpointBonus[] {
+  return schemeStatuses(board, side, extra)
     .map((s) => s.bonus)
     .filter((b): b is SchemeBreakpointBonus => b !== null)
 }
@@ -82,9 +97,10 @@ export function addBonus(mods: TeamMods, bonus: SchemeBreakpointBonus | PlayCall
   return next
 }
 
-export function teamModsFor(board: BoardState, side: Side, callModifiers?: PlayCallModifiers): TeamMods {
+export function teamModsFor(board: BoardState, side: Side, callModifiers?: PlayCallModifiers, passives?: PassiveTotals): TeamMods {
   let mods = emptyTeamMods()
-  for (const b of activeSchemeBonuses(board, side)) mods = addBonus(mods, b)
+  for (const b of activeSchemeBonuses(board, side, passives?.schemeCount ?? 0)) mods = addBonus(mods, b)
   if (callModifiers) mods = addBonus(mods, callModifiers)
+  if (passives) mods = addBonus(mods, passives[side])
   return mods
 }

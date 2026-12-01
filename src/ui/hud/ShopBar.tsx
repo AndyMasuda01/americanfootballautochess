@@ -2,8 +2,9 @@ import type { MatchAction } from '../../app/matchReducer.ts'
 import { ATHLETE_BY_ID, TIER_COLORS, TIER_NAMES } from '../../data/athletes.ts'
 import { RULES } from '../../data/rules.fixture.ts'
 import { SCHEMES } from '../../data/schemes.ts'
-import { boardSizeForLevel, maxLevel, shopOddsForLevel, xpToNext } from '../../sim/leveling.ts'
+import { maxLevel, shopOddsForLevel, xpToNext } from '../../sim/leveling.ts'
 import { copiesTowardNextStar, wouldUpgradeTo } from '../../sim/merge.ts'
+import { boardCap, passiveTotals } from '../../sim/passives.ts'
 import { interestGold } from '../../sim/shop.ts'
 import type { CoachState, CostTier, ShopState } from '../../sim/types.ts'
 import { Portrait } from '../AthleteTooltip.tsx'
@@ -55,7 +56,9 @@ export function ShopBar({ coach, shop, dispatch, disabled }: { coach: CoachState
   const dragging = useUi((s) => s.dragging)
   const need = xpToNext(coach.level)
   const atMax = need === null
-  const interest = interestGold(coach.gold)
+  const totals = passiveTotals(coach)
+  const interest = interestGold(coach.gold, totals.interestPer)
+  const freeReroll = coach.freeRerolls > 0
   return (
     <div className={`shopbar panel${overShop && dragging ? ' is-sell-target' : ''}`} data-shop-drop data-testid="shop-bar">
       <div className="shopbar__left">
@@ -64,13 +67,13 @@ export function ShopBar({ coach, shop, dispatch, disabled }: { coach: CoachState
           <span className="level__num" data-testid="coach-level">
             {coach.level}
           </span>
-          <span className="level__label">• {boardSizeForLevel(coach.level)} per side</span>
+          <span className="level__label">• {boardCap(coach)} per side</span>
         </div>
         <div className="xpbar" title={atMax ? 'Max level' : `${coach.xp}/${need} XP`}>
           <div style={{ width: atMax ? '100%' : `${(coach.xp / need) * 100}%` }} />
         </div>
         <div className="xptext" data-testid="coach-xp">
-          {atMax ? 'Max level' : `${coach.xp} / ${need} XP • +${RULES.xp.passivePerRound} each round`}
+          {atMax ? 'Max level' : `${coach.xp} / ${need} XP • +${RULES.xp.passivePerRound + totals.roundXp} each round`}
         </div>
         <button className="btn btn--small" data-testid="buy-xp" disabled={disabled || atMax || coach.gold < RULES.xp.buyCost} onClick={() => dispatch({ type: 'buyXp' })}>
           Buy XP ({RULES.xp.buyCost}g)<span className="kbd">F</span>
@@ -131,10 +134,13 @@ export function ShopBar({ coach, shop, dispatch, disabled }: { coach: CoachState
             <span className="gold__coin" />
             {coach.gold}
           </div>
-          <div className="gold__interest">+{interest} interest next round</div>
+          <div className="gold__interest">
+            +{interest} interest{totals.roundGold ? ` +${totals.roundGold} booster` : ''} next round
+          </div>
         </div>
-        <button className="btn btn--gold" data-testid="reroll" disabled={disabled || coach.gold < RULES.rerollCost} onClick={() => dispatch({ type: 'reroll' })}>
-          Reroll {RULES.rerollCost}g<span className="kbd">D</span>
+        <button className="btn btn--gold" data-testid="reroll" disabled={disabled || (!freeReroll && coach.gold < RULES.rerollCost)} onClick={() => dispatch({ type: 'reroll' })}>
+          {freeReroll ? `Free reroll ×${coach.freeRerolls}` : `Reroll ${RULES.rerollCost}g`}
+          <span className="kbd">D</span>
         </button>
         <button className={`btn btn--small${shop.locked ? ' is-on' : ' btn--ghost'}`} data-testid="lock-shop" onClick={() => dispatch({ type: 'toggleLock' })}>
           {shop.locked ? '🔒 Locked' : '🔓 Lock shop'}

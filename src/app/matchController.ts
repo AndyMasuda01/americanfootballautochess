@@ -1,6 +1,9 @@
-import { initMatch, runAiPrep } from '../ai/headlessMatch.ts'
+import { initMatch, runAiPassives, runAiPrep } from '../ai/headlessMatch.ts'
+import { ATHLETE_BY_ID } from '../data/athletes.ts'
+import { PASSIVE_BY_ID } from '../data/passives.ts'
 import { RULES } from '../data/rules.fixture.ts'
 import { placeOnHex, removeFromSide } from '../sim/formation.ts'
+import { boardCap, offerSeed, offeringForRound, pickPassive, rollOffer, type PassiveOffer } from '../sim/passives.ts'
 import { buyXp as buyXpOp } from '../sim/leveling.ts'
 import {
   applyMatchupToCoaches,
@@ -67,13 +70,20 @@ export type RoundSummary = {
 
 export type CombatLogEntry = { round: number; text: string; kind: 'score' | 'turnover' | 'big' | 'info' }
 
+export const SAVE_VERSION = 2
+
+/** Extra prep time on rounds that open a passive offering. */
+export const PASSIVE_PICK_MS = 15_000
+
 export type MatchControllerState = {
-  version: 1
+  version: typeof SAVE_VERSION
   match: MatchState
   humanId: string
   shop: ShopState
   phase: UiPhase
   prepEndsAt: number | null
+  /** The human's open passive offering; must be answered before Ready (the timer picks the first option). */
+  passiveOffer: PassiveOffer | null
   combat: CombatState | null
   /** Match state with every matchup applied, committed once the human's combat finishes. */
   pendingMatch: MatchState | null
@@ -143,12 +153,13 @@ export function initHumanMatch(seed = 42, flags: TestFlags = getTestFlags(), now
   })
   const match = { ...base, coaches }
   const state: MatchControllerState = {
-    version: 1,
+    version: SAVE_VERSION,
     match,
     humanId: HUMAN_ID,
     shop: initShop(match.pool, 1, shopSeed(match)),
     phase: 'prep',
     prepEndsAt: null,
+    passiveOffer: null,
     combat: null,
     pendingMatch: null,
     pendingLines: [],
@@ -164,14 +175,21 @@ export function initHumanMatch(seed = 42, flags: TestFlags = getTestFlags(), now
   return beginRound(state, now, true)
 }
 
-/** Round start: income + XP (from round 2), pairings, a fresh (or locked) shop, then the AI preps. */
+/** Round start: income + XP (from round 2), pairings, a fresh (or locked) shop, passive offerings, then the AI preps. */
 export function beginRound(state: MatchControllerState, now: number, first = false): MatchControllerState {
   const before = state.match.coaches.find((c) => c.id === state.humanId)
   const income = !first && before && state.match.round > 1 ? roundIncome(before) : null
   let match = startRound(state.match)
+  match = runAiPassives(match, state.humanId)
   match = runAiPrep(match, state.humanId)
   const human = match.coaches.find((c) => c.id === state.humanId)!
   const shop = first ? state.shop : refreshShopForRound(state.shop, match.pool, human.level, shopSeed(match))
+  const offering = offeringForRound(match.round)
+  const options = offering && !human.eliminated ? rollOffer(human, offerSeed(match.matchSeed, match.round, human.id), offering.quarter) : []
+  const passiveOffer = offering && options.length ? { ...offering, options } : null
+  const incomeText = income
+    ? `Round ${match.round}: +${income.total} gold (${income.base} base, ${income.interest} interest, ${income.streak} streak${income.passive ? `, ${income.passive} booster` : ''}).`
+    : state.message
   return {
     ...state,
     match,
@@ -184,8 +202,27 @@ export function beginRound(state: MatchControllerState, now: number, first = fal
     summary: null,
     selectedId: null,
     roundMerges: [],
-    prepEndsAt: now + RULES.prepTimerMs,
-    message: income ? `Round ${match.round}: +${income.total} gold (${income.base} base, ${income.interest} interest, ${income.streak} streak).` : state.message,
+    passiveOffer,
+    prepEndsAt: now + RULES.prepTimerMs + (passiveOffer ? PASSIVE_PICK_MS : 0),
+    message: passiveOffer ? `${passiveOffer.label}: choose a passive.` : incomeText,
+  }
+}
+
+/** Take one of the offered passives. One-time effects (gold, XP, HP, athletes) apply immediately. */
+export function choosePassive(state: MatchControllerState, id: string): MatchControllerState {
+  const offer = state.passiveOffer
+  if (state.phase !== 'prep' || !offer || !offer.options.includes(id)) return state
+  const def = PASSIVE_BY_ID[id]!
+  const seed = offerSeed(state.match.matchSeed, state.match.round, state.humanId)
+  const res = pickPassive(humanCoach(state), state.match.pool, id, offer.quarter, seed)
+  const granted = res.granted.map((d) => ATHLETE_BY_ID[d]?.displayName ?? d)
+  const grantedText = granted.length ? ` Signed ${granted.join(', ')}.` : ''
+  const mergeText = res.merges.length ? ` ${res.merges.map((m) => `${'★'.repeat(m.stars)} upgrade!`).join(' ')}` : ''
+  return {
+    ...withHuman(state, res.coach, res.pool),
+    passiveOffer: null,
+    roundMerges: [...state.roundMerges, ...res.merges],
+    message: `${def.icon} ${def.name} acquired.${grantedText}${mergeText}`,
   }
 }
 
@@ -223,7 +260,8 @@ export function reroll(state: MatchControllerState): MatchControllerState {
   if (state.phase !== 'prep') return state
   const res = rerollShop(humanCoach(state), state.shop, state.match.pool, shopSeed(state.match))
   if ('error' in res) return { ...state, message: 'Not enough gold to reroll.' }
-  return { ...withHuman(state, res.coach), shop: res.shop, message: 'Shop rerolled.' }
+  const free = res.coach.freeRerolls < humanCoach(state).freeRerolls
+  return { ...withHuman(state, res.coach), shop: res.shop, message: free ? 'Free reroll!' : 'Shop rerolled.' }
 }
 
 export function buyXp(state: MatchControllerState): MatchControllerState {
@@ -232,7 +270,7 @@ export function buyXp(state: MatchControllerState): MatchControllerState {
   const res = buyXpOp(before)
   if ('error' in res) return { ...state, message: res.error === 'max_level' ? 'Already max level.' : 'Not enough gold for XP.' }
   const leveled = res.level > before.level
-  return { ...withHuman(state, res), message: leveled ? `Level ${res.level}! ${res.level} athletes per side.` : `+${RULES.xp.buyAmount} XP.` }
+  return { ...withHuman(state, res), message: leveled ? `Level ${res.level}! ${boardCap(res)} athletes per side.` : `+${RULES.xp.buyAmount} XP.` }
 }
 
 export function toggleLock(state: MatchControllerState): MatchControllerState {
@@ -263,7 +301,7 @@ export function placeAthlete(state: MatchControllerState, side: Side, instanceId
   if (state.phase !== 'prep') return state
   const res = placeOnHex(humanCoach(state), side, instanceId, hex)
   if ('error' in res) {
-    const text = res.error === 'board_full' ? `Board full: level up to field more than ${humanCoach(state).level}.` : res.error === 'bench_full' ? 'Bench is full.' : 'Cannot place there.'
+    const text = res.error === 'board_full' ? `Board full: level up to field more than ${boardCap(humanCoach(state))}.` : res.error === 'bench_full' ? 'Bench is full.' : 'Cannot place there.'
     return { ...state, message: text }
   }
   return { ...withHuman(state, res), selectedId: null, message: '' }
@@ -302,6 +340,7 @@ function lineFor(match: MatchState, p: Pairing, out: MatchupOutcome): MatchupLin
 /** Lock in: every matchup resolves now; HP changes are held until the human's combat has played. */
 export function markReady(state: MatchControllerState): MatchControllerState {
   if (state.phase !== 'prep') return state
+  if (state.passiveOffer) return { ...state, message: `Choose your ${state.passiveOffer.label} passive first.` }
   const match = state.match
   let coaches = [...match.coaches]
   const lines: MatchupLine[] = []
@@ -403,10 +442,11 @@ export function continueFromSummary(state: MatchControllerState, now: number): M
   return beginRound({ ...state, match: { ...state.match, round: state.match.round + 1 } }, now)
 }
 
-/** Soft timer: at zero the human is auto-readied. */
+/** Soft timer: at zero an unanswered offering takes its first option and the human is auto-readied. */
 export function tick(state: MatchControllerState, now: number): MatchControllerState {
-  if (state.phase === 'prep' && state.prepEndsAt !== null && now >= state.prepEndsAt) return markReady(state)
-  return state
+  if (state.phase !== 'prep' || state.prepEndsAt === null || now < state.prepEndsAt) return state
+  const picked = state.passiveOffer ? choosePassive(state, state.passiveOffer.options[0]!) : state
+  return markReady(picked)
 }
 
 export function remainingPrepMs(state: MatchControllerState, now = Date.now()): number {

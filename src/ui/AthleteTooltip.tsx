@@ -3,7 +3,8 @@ import { ATHLETE_BY_ID, TIER_COLORS, TIER_NAMES } from '../data/athletes.ts'
 import { SCHEMES } from '../data/schemes.ts'
 import { findInstance } from '../sim/formation.ts'
 import { bestRoleFor, fitLabel, ROLE_LABELS, roleFit, roleForHex } from '../sim/hex.ts'
-import { effectiveRatings } from '../sim/lineup.ts'
+import { effectiveRatings, passiveBoost } from '../sim/lineup.ts'
+import { passiveTotals } from '../sim/passives.ts'
 import { countSchemeTags, RATING_KEYS } from '../sim/schemes.ts'
 import { sellValue } from '../sim/shop.ts'
 import type { AthleteDefinition, CoachState, FieldUnit, Ratings, Role, Side } from '../sim/types.ts'
@@ -57,7 +58,7 @@ function bodyFor(hover: NonNullable<ReturnType<typeof useHover>>, coaches: Coach
     if (!owner || !inst || !def) return null
     const hex = owner.board[side][inst.instanceId]
     const role = hex ? roleForHex(side, hex) : bestRoleFor(def, side)
-    const { ratings } = effectiveRatings(def, inst.stars, role)
+    const { ratings } = effectiveRatings(def, inst.stars, role, undefined, passiveBoost(owner, inst))
     const other: Side = side === 'offense' ? 'defense' : 'offense'
     const where = hex ? `${side === 'offense' ? 'Offense' : 'Defense'} • ${ROLE_LABELS[role]}` : owner.board[other][inst.instanceId] ? `Playing ${other}` : 'Bench'
     return { def, name: def.displayName, position: def.primaryPosition, stars: inst.stars, role: hex ? role : null, side, ratings, base: def.ratings, owner, sell: sellValue(def.id, inst.stars), where }
@@ -80,7 +81,7 @@ export function AthleteTooltip({ coaches, side, units = [] }: { coaches: CoachSt
   const b = bodyFor(hover, coaches, side, units)
   if (!b) return null
   const tier = b.def ? TIER_COLORS[b.def.cost] : '#5b6270'
-  const counts = b.owner && b.side ? countSchemeTags(b.owner.board, b.side) : null
+  const counts = b.owner && b.side ? countSchemeTags(b.owner.board, b.side, passiveTotals(b.owner).schemeCount) : null
   const fit = b.def && b.role ? fitLabel(roleFit(b.def, b.role)) : null
   const left = Math.min(window.innerWidth - 290, hover.x + 18)
   const top = Math.max(8, Math.min(window.innerHeight - 330, hover.y - 40))

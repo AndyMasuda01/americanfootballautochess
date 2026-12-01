@@ -3,6 +3,7 @@ import {
   advanceSeries,
   buyFromShop,
   buyXp,
+  choosePassive,
   continueFromSummary,
   extendPrep,
   initHumanMatch,
@@ -35,6 +36,7 @@ export type MatchAction =
   | { type: 'unplace'; side: Side; instanceId: string }
   | { type: 'setCall'; side: Side; playCallId: string }
   | { type: 'ready' }
+  | { type: 'pickPassive'; id: string }
   | { type: 'tick'; now: number }
   | { type: 'seriesDone' }
   | { type: 'skipCombat' }
@@ -70,6 +72,8 @@ export function matchReducer(state: MatchControllerState, action: MatchAction): 
       return setPlayCall(state, action.side, action.playCallId)
     case 'ready':
       return markReady(state)
+    case 'pickPassive':
+      return choosePassive(state, action.id)
     case 'tick':
       return tick(state, action.now)
     case 'seriesDone':

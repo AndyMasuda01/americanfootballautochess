@@ -2,6 +2,7 @@ import { RULES } from '../data/rules.fixture.ts'
 import { runSeries } from './drive.ts'
 import { createEmptyBoard } from './formation.ts'
 import { gainXp } from './leveling.ts'
+import { adjustDamage, passiveTotals } from './passives.ts'
 import { createRng, shuffleInPlace } from './rng.ts'
 import { applyRoundIncome, nextStreak } from './shop.ts'
 import type { AiPersonality, CoachState, HpDamageInput, MatchState, MatchupResult, Pairing, SchemeTag, SeriesResult } from './types.ts'
@@ -39,6 +40,8 @@ export function createCoach(id: string, name: string, personality: AiPersonality
     focusSchemeTags: ['air_raid', 'cover2'],
     personality,
     lastOpponentId: null,
+    passives: [],
+    freeRerolls: 0,
   }
 }
 
@@ -91,20 +94,24 @@ export type MatchupOutcome = { result: MatchupResult; aSeries: SeriesResult; bSe
 export function resolveMatchup(coachA: CoachState, coachB: CoachState, seed: number, round: number, ghost = false): MatchupOutcome {
   const aSeries = runSeries({ seed, offenseCoach: coachA, defenseCoach: coachB })
   const bSeries = runSeries({ seed: seed + 1, offenseCoach: coachB, defenseCoach: coachA })
-  const aHpDamage = computeHpDamage({
+  const aTotal = aSeries.offensePoints + bSeries.defensePoints
+  const bTotal = bSeries.offensePoints + aSeries.defensePoints
+  const aBase = computeHpDamage({
     myOffensePoints: aSeries.offensePoints,
     myDefensePoints: bSeries.defensePoints,
     oppOffensePoints: bSeries.offensePoints,
     oppDefensePoints: aSeries.defensePoints,
     round,
   })
-  const bHpDamage = computeHpDamage({
+  const bBase = computeHpDamage({
     myOffensePoints: bSeries.offensePoints,
     myDefensePoints: aSeries.defensePoints,
     oppOffensePoints: aSeries.offensePoints,
     oppDefensePoints: bSeries.defensePoints,
     round,
   })
+  const aHpDamage = adjustDamage(aBase, coachA, coachB, aTotal > bTotal)
+  const bHpDamage = adjustDamage(bBase, coachB, coachA, bTotal > aTotal)
   return {
     aSeries,
     bSeries,
@@ -129,12 +136,14 @@ export function matchupTotals(result: MatchupResult): { a: number; b: number } {
 export function applyMatchupToCoaches(coaches: CoachState[], result: MatchupResult, round: number): CoachState[] {
   const totals = matchupTotals(result)
   const outcomeFor = (mine: number, theirs: number) => (mine === theirs ? 'tie' : mine > theirs ? 'win' : 'loss')
+  const winGold = (c: CoachState, mine: number, theirs: number) => (mine > theirs ? passiveTotals(c).winGold : 0)
   return coaches.map((c) => {
     if (c.id === result.coachAId) {
       const hp = Math.max(0, c.hp - result.bHpDamage)
       const eliminated = hp <= 0
       return {
         ...c,
+        gold: c.gold + winGold(c, totals.a, totals.b),
         hp,
         eliminated,
         eliminatedRound: eliminated ? round : c.eliminatedRound,
@@ -147,6 +156,7 @@ export function applyMatchupToCoaches(coaches: CoachState[], result: MatchupResu
       const eliminated = hp <= 0
       return {
         ...c,
+        gold: c.gold + winGold(c, totals.b, totals.a),
         hp,
         eliminated,
         eliminatedRound: eliminated ? round : c.eliminatedRound,
@@ -164,11 +174,12 @@ export function matchupSeed(match: MatchState, pairing: Pairing): number {
   return h
 }
 
-/** Start-of-round bookkeeping: income and passive XP (from round 2), then pairings. */
+/** Start-of-round bookkeeping: income and passive XP (from round 2), free rerolls, then pairings. */
 export function startRound(match: MatchState): MatchState {
   const coaches = match.coaches.map((c) => {
     if (c.eliminated || match.round <= 1) return c
-    return gainXp(applyRoundIncome(c), RULES.xp.passivePerRound)
+    const totals = passiveTotals(c)
+    return { ...gainXp(applyRoundIncome(c), RULES.xp.passivePerRound + totals.roundXp), freeRerolls: totals.freeRerolls }
   })
   return { ...match, coaches, pairings: pairCoachesForRound(coaches, match.round, match.matchSeed) }
 }

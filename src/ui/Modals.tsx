@@ -120,7 +120,9 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         </div>
         <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
           Hotkeys: <span className="kbd">D</span> reroll <span className="kbd">F</span> buy XP <span className="kbd">E</span> sell hovered <span className="kbd">Space</span> ready <span className="kbd">Tab</span> offense/defense{' '}
-          <span className="kbd">Esc</span> pause
+          <span className="kbd">Esc</span> pause <span className="kbd">1</span>
+          <span className="kbd">2</span>
+          <span className="kbd">3</span> pick passive <span className="kbd">H</span> hide/show offering
         </div>
         <div className="modal__actions">
           <button className="btn btn--gold" onClick={onClose} data-testid="settings-close">

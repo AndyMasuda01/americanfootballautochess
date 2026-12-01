@@ -1,14 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { humanCoach, initHumanMatch, type MatchControllerState } from '../../../src/app/matchController.ts'
+import { humanCoach, initHumanMatch, PASSIVE_PICK_MS, type MatchControllerState } from '../../../src/app/matchController.ts'
 import { matchReducer, type MatchAction } from '../../../src/app/matchReducer.ts'
 import { clearSave, loadMatch, saveMatch, type SaveStore } from '../../../src/app/save.ts'
+import { PASSIVE_BY_ID, type PassiveCategory } from '../../../src/data/passives.ts'
 import { RULES } from '../../../src/data/rules.fixture.ts'
 import { benchOf } from '../../../src/sim/formation.ts'
 
 const NOW = 1_000_000
 
-function fresh(gold = 20): MatchControllerState {
-  return initHumanMatch(7, { startGold: gold }, NOW)
+const NEUTRAL: PassiveCategory[] = ['offense', 'defense', 'team']
+
+/** A passive that leaves gold, XP, HP and roster untouched, so economy assertions stay exact. */
+function neutralPick(state: MatchControllerState): string {
+  const options = state.passiveOffer?.options ?? []
+  const id = options.find((o) => NEUTRAL.includes(PASSIVE_BY_ID[o]!.category) && o !== 'two_way_stars')
+  if (!id) throw new Error(`no neutral passive in ${options.join(',')}`)
+  return id
+}
+
+function fresh(gold = 20, pick = true): MatchControllerState {
+  const s = initHumanMatch(7, { startGold: gold }, NOW)
+  return pick ? matchReducer(s, { type: 'pickPassive', id: neutralPick(s) }) : s
 }
 
 function run(state: MatchControllerState, ...actions: MatchAction[]): MatchControllerState {
@@ -96,7 +108,63 @@ describe('round flow', () => {
   it('auto-readies when the soft timer runs out', () => {
     const s = fresh()
     expect(run(s, { type: 'tick', now: NOW + 1000 }).phase).toBe('prep')
-    expect(run(s, { type: 'tick', now: NOW + RULES.prepTimerMs + 1 }).phase).not.toBe('prep')
+    expect(run(s, { type: 'tick', now: s.prepEndsAt! + 1 }).phase).not.toBe('prep')
+  })
+})
+
+describe('passive offerings', () => {
+  it('kickoff opens a 3-option offering with extra prep time, and Ready waits for a pick', () => {
+    const s = fresh(20, false)
+    expect(s.passiveOffer?.label).toBe('Kickoff')
+    expect(s.passiveOffer?.options).toHaveLength(3)
+    expect(new Set(s.passiveOffer!.options.map((id) => PASSIVE_BY_ID[id]!.category)).size).toBe(3)
+    expect(s.prepEndsAt).toBe(NOW + RULES.prepTimerMs + PASSIVE_PICK_MS)
+    const blocked = run(s, { type: 'ready' })
+    expect(blocked.phase).toBe('prep')
+    expect(blocked.message).toMatch(/passive first/)
+  })
+
+  it('picking records the passive and closes the offering; options outside the offer are ignored', () => {
+    const s = fresh(20, false)
+    expect(run(s, { type: 'pickPassive', id: 'not_offered' })).toBe(s)
+    const id = s.passiveOffer!.options[1]!
+    const picked = run(s, { type: 'pickPassive', id })
+    expect(picked.passiveOffer).toBeNull()
+    expect(humanCoach(picked).passives).toEqual([{ id, quarter: 1 }])
+    expect(run(picked, { type: 'ready' }).phase).not.toBe('prep')
+  })
+
+  it('the timer takes the first option and readies', () => {
+    const s = fresh(20, false)
+    const t = run(s, { type: 'tick', now: s.prepEndsAt! + 1 })
+    expect(humanCoach(t).passives.map((p) => p.id)).toEqual([s.passiveOffer!.options[0]])
+    expect(t.phase).not.toBe('prep')
+  })
+
+  it('AI coaches take a passive at kickoff too', () => {
+    const s = fresh()
+    expect(s.match.coaches.every((c) => c.passives.length === 1)).toBe(true)
+  })
+
+  it('offers return each quarter (Halftime at round 9) and stack', () => {
+    let s = initHumanMatch(7, { startHp: 999 }, NOW)
+    s = run(s, { type: 'pickPassive', id: s.passiveOffer!.options[0]! })
+    const labels: string[] = []
+    while (s.match.round < 13) {
+      if (s.passiveOffer) {
+        labels.push(s.passiveOffer.label)
+        s = run(s, { type: 'pickPassive', id: s.passiveOffer.options[0]! })
+      }
+      s = run(s, { type: 'ready' })
+      if (s.phase === 'combat') s = run(s, { type: 'skipCombat' })
+      s = run(s, { type: 'continue', now: NOW })
+    }
+    if (s.passiveOffer) labels.push(s.passiveOffer.label)
+    expect(labels).toEqual(['2nd Quarter', 'Halftime', '4th Quarter'])
+    const owned = humanCoach(s).passives
+    expect(owned.map((p) => p.quarter)).toEqual([1, 2, 3])
+    expect(new Set(owned.map((p) => p.id)).size).toBe(3)
+    expect(s.passiveOffer!.options.some((id) => owned.some((p) => p.id === id))).toBe(false)
   })
 
   it('the AI fields boards during the human prep (scouting shows real boards)', () => {

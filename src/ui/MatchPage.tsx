@@ -10,6 +10,7 @@ import type { ScoreboardData } from '../arena/Stadium.tsx'
 import { playSound, stopCrowd } from '../audio/sfx.ts'
 import { AthleteTooltip } from './AthleteTooltip.tsx'
 import { CombatHud, CombatLog, PlayerList, Synergies, TipCard, TopBar } from './hud/Panels.tsx'
+import { PassiveOfferModal } from './hud/PassiveOffer.tsx'
 import { PlayCallChips, PlayCallerDrawer } from './hud/PlayCaller.tsx'
 import { ShopBar } from './hud/ShopBar.tsx'
 import { PauseMenu, ResultsModal, RoundSummaryModal, SettingsModal } from './Modals.tsx'
@@ -209,6 +210,7 @@ export default function MatchPage() {
             {playCallerOpen && <PlayCallerDrawer coach={human} side={state.placementSide} dispatch={dispatch} />}
           </>
         )}
+        {inPrep && state.passiveOffer && !paused && !settingsOpen && <PassiveOfferModal offer={state.passiveOffer} owned={human.passives} dispatch={dispatch} />}
         {state.phase !== 'combat' && <PlayerList state={state} opponentId={null} />}
         {state.phase === 'combat' && <CombatHud info={combatInfo} dispatch={dispatch} />}
         {inPrep && !playCallerOpen && <CombatLog log={state.log} />}

@@ -20,6 +20,56 @@ All numbers live in `src/data/rules.fixture.ts`; `tests/unit/gameDesignContract.
 6. **Ready**: press Ready (Space), or the 45 s soft timer auto-readies. Pausing freezes the timer.
 7. **Combat**: series play out, ending in a round summary (outcome, every lobby line, merges).
 
+On rounds 1, 5, 9 and 13 a **passive offering** pops up before you can Ready (see below).
+
+## Passives (quarter offerings)
+
+The match is split into quarters, and the top bar shows the current one: **Q1** (rounds 1–4), **Q2** (5–8), **Q3** (9–12), **Q4** (13–16), then **OT** from round 17, when the +5 stage damage starts.
+
+Each quarter opens with an offering popup, TFT augment style:
+
+| Round | Offering |
+|---|---|
+| 1 | **Kickoff**: your first passive, free |
+| 5 | **2nd Quarter** |
+| 9 | **Halftime** |
+| 13 | **4th Quarter** |
+
+How offerings work:
+
+- **The offer:** 3 cards, each from a different category (Economy, Growth, Clutch, Offense, Defense, Team), never one you already own. Passives last all game and stack.
+- **Picking:** click a card or press 1/2/3. Hide the popup (H) to study the board, and show it again with the banner.
+- **Timing:** offering rounds add 15 s of prep. Ready waits for a pick, and if the timer runs out the first card is taken.
+- **AI coaches** take passives too, leaning toward their personality, plus clutch picks when low on HP. Their passive icons appear in the lobby list for scouting.
+- **Quarter scaling:** some values depend on the quarter a passive is taken in, so a late pick is still worth it. Values below are listed for Q1 / Q2 / Q3 / Q4.
+
+| Passive | Category | Effect |
+|---|---|---|
+| Signing Bonus | Economy | 10 / 13 / 16 / 20 gold now |
+| Booster Club | Economy | +2 gold every round; 2 / 4 / 6 / 9 gold now |
+| Trust Fund | Economy | interest per 6 gold instead of 10 (cap 5); 7 / 8 / 8 / 10 gold now |
+| Scouting Department | Economy | first 2 rerolls each round free; 0 / 3 / 6 / 9 gold now |
+| Film Study | Growth | +1 / 2 / 2 / 2 XP every round; 0 / 2 / 4 / 6 XP now |
+| Rookie Class | Growth | 4 ×2-cost / 3 ×3-cost / 3 ×3-cost / 3 ×4-cost athletes from the pool |
+| Practice Squad | Growth | +1 athlete per board (Q3/Q4 only) |
+| Franchise Tag | Clutch | +4 / 4 / 3 / 2 HP |
+| Bend Don't Break | Clutch | −1 damage from losses, minimum 1 (Q2+) |
+| Run It Up | Clutch | wins deal +1 damage and earn 2 / 2 / 1 / 1 gold |
+| Gunslinger | Offense | +9 Pass, +7 Hands, pass bias |
+| Ground & Pound | Offense | +9 Power, +8 Block, run bias |
+| Two-Minute Drill | Offense | +1 snap per series |
+| Great Return | Offense | series start at your own 37 |
+| Big Leg | Offense | +20 yd FG range, +30 kicking |
+| Iron Curtain | Defense | +9 Power, +7 Block, pressure |
+| Ball Hawks | Defense | +10 Cover, +9 Hands, coverage |
+| Blitz Package | Defense | +6 Speed, +5 Vision, heavy pressure |
+| Speed Kills | Team | +3 / 4 / 4 / 5 Speed on both sides |
+| System Coach | Team | your biggest scheme per side counts +1 (prefers one that reaches a breakpoint) |
+| Two-Way Stars | Team | +5% ratings for athletes on both boards |
+| Star Power | Team | +6% ratings for 2★/3★ athletes |
+
+**Balance method.** `npm run balance:passives -- 800` plays AI lobbies where every coach picks at random, then scores each pick as its final placement minus the average placement of the coaches offered a passive in the same match and round. Raw placement would favor late picks, because only survivors see Q3/Q4. The report goes to `tests/output/passive_balance.json`. With the current values, every passive sits within ±0.25 placements of the field (spread ≈ 0.5, about 0.08 standard error per passive). `tests/integration/passiveBalance.test.ts` guards a smaller deterministic sample.
+
 ## Leveling and shop odds (TFT style)
 
 Level = athletes allowed **per board** (offense and defense separately), 1 to 9.
@@ -81,6 +131,7 @@ Calls such as Mesh, Four Verts, Inside Zone, Cover 3, Soft Zone, and Arena Blitz
 - On 4th-and-long in range (≤ 42 yards from the goal) the offense kicks. Otherwise it goes for it.
 - If the snaps run out while in range, the series ends with a field goal try.
 - Points: TD 7, FG 3, **defensive score 6** (every interception is returned as a pick six), safety 2.
+- Passives can move the start (Great Return), add a snap (Two-Minute Drill), or extend field goal range (Big Leg).
 
 ## Franchise HP damage
 

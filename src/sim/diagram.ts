@@ -2,6 +2,7 @@ import { PLAY_CALL_BY_ID } from '../data/playCalls.ts'
 import { RULES } from '../data/rules.fixture.ts'
 import { hexToField } from './field.ts'
 import { buildLineup } from './lineup.ts'
+import { passiveTotals } from './passives.ts'
 import type { Vec } from './motion.ts'
 import { defAssignment, offAssignment, pickQb, ROUTE_NAMES, routeWaypoints, ZONE_RADIUS, zoneCenter } from './playResolver.ts'
 import { teamModsFor } from './schemes.ts'
@@ -26,7 +27,7 @@ export type PlayDiagramData = { losX: number; players: DiagramPlayer[]; marks: D
 export function buildPlayDiagram(coach: CoachState, side: Side, callId: string): PlayDiagramData {
   const call = PLAY_CALL_BY_ID[callId]
   const losX = RULES.seriesStartYardline
-  const units = buildLineup(coach, side, teamModsFor(coach.board, side, call?.modifiers ?? {}))
+  const units = buildLineup(coach, side, teamModsFor(coach.board, side, call?.modifiers ?? {}, passiveTotals(coach)))
   const players: DiagramPlayer[] = units.map((u) => ({
     uid: u.uid,
     name: u.displayName,

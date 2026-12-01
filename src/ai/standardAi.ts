@@ -3,7 +3,8 @@ import { PLAY_CALLS } from '../data/playCalls.ts'
 import { RULES } from '../data/rules.fixture.ts'
 import { benchOf, createEmptyBoard, placeOnHex } from '../sim/formation.ts'
 import { hexKey, roleFit, roleForHex } from '../sim/hex.ts'
-import { boardSizeForLevel, buyXp, canBuyXp } from '../sim/leveling.ts'
+import { buyXp, canBuyXp } from '../sim/leveling.ts'
+import { boardCap } from '../sim/passives.ts'
 import { buildLineup, starMultiplier } from '../sim/lineup.ts'
 import { ownedCopies, wouldUpgradeTo } from '../sim/merge.ts'
 import { assertPoolNonNegative } from '../sim/pool.ts'
@@ -126,7 +127,7 @@ function templateFor(side: Side, focus: SchemeTag[]): Hex[] {
 /** Re-place both boards from scratch: walk the scheme template and drop the best-fitting athlete on each hex. */
 export function arrangeBoards(coach: CoachState): CoachState {
   let next: CoachState = { ...coach, board: { ...createEmptyBoard(), roster: coach.board.roster } }
-  const cap = boardSizeForLevel(coach.level)
+  const cap = boardCap(coach)
   for (const side of ['offense', 'defense'] as const) {
     const used = new Set<string>()
     const taken = new Set<string>()
@@ -305,7 +306,8 @@ export function runPrepPhase(ctx: PrepContext): PrepContext {
       }
     }
     const rerollBudget = coach.personality === 'aggressive' ? 0.55 : coach.personality === 'balanced' ? 0.25 : 0.08
-    if (coach.gold - RULES.rerollCost >= floor && coach.gold >= RULES.rerollCost && rng() < rerollBudget) {
+    const free = coach.freeRerolls > 0
+    if (free || (coach.gold - RULES.rerollCost >= floor && coach.gold >= RULES.rerollCost && rng() < rerollBudget)) {
       const rolled = rerollShop(coach, shop, pool, ctx.prepSeed + actions * 13)
       if (!('error' in rolled)) {
         coach = rolled.coach

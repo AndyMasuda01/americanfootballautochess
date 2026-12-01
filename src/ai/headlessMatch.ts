@@ -1,5 +1,8 @@
+import type { Quarter } from '../data/passives.ts'
 import { createCoach, pickWinner, resolveAllMatchups, startRound } from '../sim/match.ts'
+import { chooseAiPassive, offerSeed, offeringForRound, pickPassive, rollOffer } from '../sim/passives.ts'
 import { assertPoolNonNegative, createInitialPool } from '../sim/pool.ts'
+import { createRng, type Rng } from '../sim/rng.ts'
 import { initShop } from '../sim/shop.ts'
 import type { AiPersonality, CoachState, MatchState, SchemeTag } from '../sim/types.ts'
 import { runPrepPhase } from './standardAi.ts'
@@ -8,6 +11,9 @@ export type HeadlessMatchOptions = {
   seed?: number
   coachCount?: number
   maxRounds?: number
+  /** Set false to play without passive offerings. */
+  passives?: boolean
+  passivePicker?: PassivePicker
 }
 
 export type HeadlessMatchResult = {
@@ -62,6 +68,29 @@ export function runAiPrep(match: MatchState, skipId?: string): MatchState {
   return next
 }
 
+/** Chooses one of the offered passive ids. */
+export type PassivePicker = (coach: CoachState, options: string[], quarter: Quarter, rng: Rng) => string
+
+export const aiPassivePicker: PassivePicker = (coach, options, _quarter, rng) => chooseAiPassive(coach, options, rng)
+
+/** On a quarter's offering round, every living AI coach takes one of three passives. */
+export function runAiPassives(match: MatchState, skipId?: string, picker: PassivePicker = aiPassivePicker): MatchState {
+  const offering = offeringForRound(match.round)
+  if (!offering) return match
+  let next = match
+  for (let i = 0; i < next.coaches.length; i++) {
+    const coach = next.coaches[i]!
+    if (coach.eliminated || coach.id === skipId) continue
+    const seed = offerSeed(next.matchSeed, next.round, coach.id)
+    const options = rollOffer(coach, seed, offering.quarter)
+    if (!options.length) continue
+    const id = picker(coach, options, offering.quarter, createRng(seed ^ 0x2f6b))
+    const res = pickPassive(coach, next.pool, id, offering.quarter, seed)
+    next = { ...next, pool: res.pool, coaches: next.coaches.map((c, idx) => (idx === i ? res.coach : c)) }
+  }
+  return next
+}
+
 export function runHeadlessMatch(options: HeadlessMatchOptions = {}): HeadlessMatchResult {
   const seed = options.seed ?? 4242
   const maxRounds = options.maxRounds ?? 60
@@ -71,6 +100,7 @@ export function runHeadlessMatch(options: HeadlessMatchOptions = {}): HeadlessMa
   while (rounds < maxRounds) {
     rounds++
     match = startRound(match)
+    if (options.passives !== false) match = runAiPassives(match, undefined, options.passivePicker)
     match = runAiPrep(match)
     assertPoolNonNegative(match.pool)
     match = resolveAllMatchups(match).match
