@@ -95,9 +95,9 @@ describe('pickPassive one-time effects', () => {
 describe('ongoing effects', () => {
   it('Booster Club and Trust Fund change round income', () => {
     const c = { ...createCoach('a', 'A'), gold: 30 }
-    expect(roundIncome(withPassives(c, 'booster_club')).passive).toBe(2)
-    expect(roundIncome(c).interest).toBe(3)
-    expect(roundIncome(withPassives(c, 'trust_fund')).interest).toBe(5)
+    expect(roundIncome(withPassives(c, 'booster_club'), 2).passive).toBe(2)
+    expect(roundIncome(c, 2).interest).toBe(3)
+    expect(roundIncome(withPassives(c, 'trust_fund'), 2).interest).toBe(5)
   })
 
   it('Film Study adds XP every round', () => {

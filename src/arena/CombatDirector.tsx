@@ -14,9 +14,25 @@ import { beatsFor, buildTimeline, climaxBeat, segmentAt, type Beat, type Segment
 import { fieldToWorld } from './coords.ts'
 import { FieldLines } from './Field.tsx'
 import type { FxBus } from './fxBus.ts'
-import { sampleBall, sampleTrack, trackVelocity } from './trackSample.ts'
+import { ballVelocity, sampleBall, sampleTrack, trackVelocity } from './trackSample.ts'
 import { getUi, setUi } from '../ui/uiStore.ts'
 import { stingerColor } from './vfx/Stingers.tsx'
+import { groundClearance, LooseBall } from './ballPhysics.ts'
+import type { ClipName } from './athlete/clips.ts'
+
+/** Seconds into the spike clip when the ball leaves the hand (the arm is slamming down). */
+const SPIKE_RELEASE = 0.42
+/** Clips where a ball carrier tucks the ball against the chest instead of swinging the arm. */
+const TUCK_CLIPS = new Set<ClipName>(['idle', 'jog', 'run', 'sprint', 'backpedal'])
+const TUCK_ARM = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, 0, 0.35))
+const TUCK_FOREARM = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 1.55))
+const UP = new THREE.Vector3(0, 1, 0)
+const LONG = new THREE.Vector3(1, 0, 0)
+const v1 = new THREE.Vector3()
+const v2 = new THREE.Vector3()
+const q1 = new THREE.Quaternion()
+const q2 = new THREE.Quaternion()
+const e1 = new THREE.Euler()
 
 export type CombatInfo = {
   step: CombatState['step']
@@ -133,10 +149,16 @@ export function CombatDirector(props: DirectorProps) {
   const windows = useMemo(() => buildActionIndex(play), [play])
   const huddle = useMemo(() => huddleSpots(play), [play])
 
+  const tdAction = useMemo(() => play.actions.find((a) => a.kind === 'td') ?? null, [play])
+  const kickT = useMemo(() => play.actions.find((a) => a.kind === 'kick')?.t ?? null, [play])
+  const phys = useRef({ ball: new LooseBall(), active: false, spiked: false, lastT: 0, spin: 0 })
+  const tuck = useRef(new Map<string, number>())
+
   const clock = useRef({ pt: 0, freeze: 0, fired: new Set<number>(), lastSeg: '' as Segment | '', punchUntil: -1, qbUntil: -1, done: false })
   useEffect(() => {
     clock.current = { pt: 0, freeze: 0, fired: new Set(), lastSeg: '', punchUntil: -1, qbUntil: -1, done: false }
     trailPts.current = []
+    Object.assign(phys.current, { active: false, spiked: false, lastT: 0, spin: 0 })
   }, [play])
 
   // Actor lifecycle: one actor per unit uid in the series; hide units not in this play.
@@ -262,6 +284,18 @@ export function CombatDirector(props: DirectorProps) {
     const animDt = adv * animRate
     const tTrack = Math.min(simT, play.duration)
 
+    // Ball ownership this frame: the sim's holder, unless the ball was spiked or has gone loose.
+    const P = phys.current
+    if (phase === 'presnap' || simT < P.lastT - 1e-3) {
+      P.active = false
+      P.spiked = false
+    }
+    const simDt = Math.max(0, Math.min(0.1, simT - P.lastT))
+    P.lastT = simT
+    const ball = sampleBall(play.ball, phase === 'presnap' ? 0 : tTrack)
+    const spikeNow = !P.spiked && phase !== 'presnap' && !!tdAction && simT >= tdAction.t + SPIKE_RELEASE
+    const carrierUid = P.spiked || spikeNow ? null : ball.holder
+
     // Athletes.
     for (const u of play.units) {
       const a = actors.current.get(u.uid)
@@ -307,25 +341,83 @@ export function CombatDirector(props: DirectorProps) {
       const engaged = phase === 'live' && isEngaged(u, tTrack, speed, Math.abs(px + 50 - play.losX))
       const anim = desiredAnim({ phase, unit: u, t: phase === 'presnap' ? -1 : simT, speed, forwardness: fwd, windows: windows.get(u.uid), engaged, mood, reducedMotion: props.reducedMotion })
       a.update(anim, animDt)
+
+      // Ball carriers tuck the ball high and tight instead of pumping the carrying arm.
+      const tuckTarget = carrierUid === u.uid && TUCK_CLIPS.has(anim.clip) ? 1 : 0
+      const w = (tuck.current.get(u.uid) ?? 0) + (tuckTarget - (tuck.current.get(u.uid) ?? 0)) * Math.min(1, dt * 12)
+      tuck.current.set(u.uid, w)
+      if (w > 0.01) {
+        a.rig.bones.armR.quaternion.slerp(TUCK_ARM, w)
+        a.rig.bones.forearmR.quaternion.slerp(TUCK_FOREARM, w)
+      }
     }
 
     // Ball.
-    const ball = sampleBall(play.ball, phase === 'presnap' ? 0 : tTrack)
     const bObj = ballRef.current
     if (bObj) {
-      if (ball.holder && actors.current.get(ball.holder)) {
-        const h = actors.current.get(ball.holder)!
-        const hp = h.object.position
-        bObj.position.set(hp.x + Math.cos(h.heading) * 0.45, 1.55, hp.z - Math.sin(h.heading) * 0.45)
-        bObj.rotation.set(0, h.heading, 0.3)
+      const handOf = (actor: AthleteActor, out: THREE.Vector3) => {
+        actor.rig.hands.R.getWorldPosition(out)
+        bObj.parent?.worldToLocal(out)
+        return out.addScaledVector(v2.set(Math.cos(actor.heading), 0, -Math.sin(actor.heading)), 0.1)
+      }
+      const spiker = spikeNow ? actors.current.get(tdAction!.actors[0]!) : undefined
+      if (spiker) {
+        // Slam it into the turf: down and a little forward, with a wobble.
+        P.spiked = true
+        P.active = true
+        const dir = new THREE.Vector3(Math.cos(spiker.heading), 0, -Math.sin(spiker.heading))
+        q1.setFromEuler(e1.set(0, spiker.heading, -0.9))
+        P.ball.launch(handOf(spiker, v1), dir.clone().multiplyScalar(3.2).setY(-12), q1, new THREE.Vector3(dir.z, 0, -dir.x).multiplyScalar(9), play.startState.playNumber * 131 + 7)
+      }
+      const holder = carrierUid ? actors.current.get(carrierUid) : undefined
+      if (holder && !P.spiked) P.active = false
+      else if (!P.active && !P.spiked && phase !== 'presnap') {
+        // The sim lets go of the ball when it lands (incompletions, fumbles) or when its keys run out (field goals).
+        const v = ballVelocity(play.ball, tTrack)
+        const last = play.ball[play.ball.length - 1]!
+        const landing = !play.fgAttempt && ball.z < 0.45 && v.vz < -0.5
+        if (landing || tTrack >= last.t) {
+          const [bx, bz] = fieldToWorld(ball.x, ball.y)
+          const vel = new THREE.Vector3(v.vx, v.vz, v.vy)
+          const tumbling = play.fgAttempt && kickT !== null && tTrack >= kickT
+          const spinAxis = tumbling ? new THREE.Vector3(v.vy, 0, -v.vx).normalize().multiplyScalar(-14) : vel.clone().normalize().multiplyScalar(26)
+          P.ball.launch(v1.set(bx, Math.max(0.2, ball.z), bz), vel, bObj.quaternion, spinAxis, play.startState.playNumber * 97 + playIndex)
+          P.active = true
+        }
+      }
+
+      if (P.active) {
+        P.ball.step(simDt)
+        bObj.position.copy(P.ball.pos)
+        bObj.quaternion.copy(P.ball.quat)
+        if (P.ball.bounces === 0 && P.ball.pos.y > 0.8) trailPts.current.push(bObj.position.clone())
+        else trailPts.current.splice(0, 3)
+      } else if (holder) {
+        handOf(holder, bObj.position)
+        bObj.quaternion.setFromEuler(e1.set(0, holder.heading, 0.45))
         trailPts.current = []
       } else {
         const [bx, bz] = fieldToWorld(ball.x, ball.y)
-        bObj.position.set(bx, Math.max(0.2, ball.z), bz)
-        bObj.rotation.x += animDt * 28
-        trailPts.current.push(bObj.position.clone())
-        if (trailPts.current.length > 32) trailPts.current.shift()
+        const v = phase === 'presnap' ? { vx: 0, vy: 0, vz: 0 } : ballVelocity(play.ball, tTrack)
+        const speed = Math.hypot(v.vx, v.vy, v.vz)
+        if (play.fgAttempt && kickT !== null && tTrack >= kickT) {
+          // Kicks tumble end over end.
+          P.spin += animDt * 14
+          bObj.quaternion.setFromEuler(e1.set(0, Math.atan2(-v.vy, v.vx), -P.spin))
+        } else if (speed > 1) {
+          // Passes and snaps spiral around the direction of travel.
+          P.spin += animDt * 26
+          q1.setFromUnitVectors(LONG, v1.set(v.vx, v.vz, v.vy).normalize())
+          bObj.quaternion.copy(q1).multiply(q2.setFromAxisAngle(LONG, P.spin))
+        } else if (play.fgAttempt) {
+          bObj.quaternion.setFromEuler(e1.set(0, 0, Math.PI / 2 - 0.15))
+        } else {
+          bObj.quaternion.setFromAxisAngle(UP, 0)
+        }
+        bObj.position.set(bx, Math.max(ball.z, groundClearance(bObj.quaternion)), bz)
+        if (speed > 1) trailPts.current.push(bObj.position.clone())
       }
+      if (trailPts.current.length > 32) trailPts.current.splice(0, trailPts.current.length - 32)
     }
     const tl = trailRef.current
     if (tl) {

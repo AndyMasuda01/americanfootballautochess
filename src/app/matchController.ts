@@ -178,7 +178,7 @@ export function initHumanMatch(seed = 42, flags: TestFlags = getTestFlags(), now
 /** Round start: income + XP (from round 2), pairings, a fresh (or locked) shop, passive offerings, then the AI preps. */
 export function beginRound(state: MatchControllerState, now: number, first = false): MatchControllerState {
   const before = state.match.coaches.find((c) => c.id === state.humanId)
-  const income = !first && before && state.match.round > 1 ? roundIncome(before) : null
+  const income = !first && before && state.match.round > 1 ? roundIncome(before, state.match.round) : null
   let match = startRound(state.match)
   match = runAiPassives(match, state.humanId)
   match = runAiPrep(match, state.humanId)

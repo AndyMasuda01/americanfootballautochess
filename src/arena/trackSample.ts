@@ -63,6 +63,15 @@ export function sampleBall(keys: BallKey[], t: number): { x: number; y: number; 
   return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, z: a.z + (b.z - a.z) * u, holder: null }
 }
 
+/** Loose-ball velocity in field units/s (x, y across, z up) by backward difference, clamped to the last key. */
+export function ballVelocity(keys: BallKey[], t: number, h = 0.03): { vx: number; vy: number; vz: number } {
+  if (keys.length < 2) return { vx: 0, vy: 0, vz: 0 }
+  const tt = Math.min(t, keys[keys.length - 1]!.t)
+  const a = sampleBall(keys, tt - h)
+  const b = sampleBall(keys, tt)
+  return { vx: (b.x - a.x) / h, vy: (b.y - a.y) / h, vz: (b.z - a.z) / h }
+}
+
 /** Who holds the ball at time t (the last key at or before t with a holder that is still current). */
 export function ballHolder(keys: BallKey[], t: number): string | null {
   let holder: string | null = null

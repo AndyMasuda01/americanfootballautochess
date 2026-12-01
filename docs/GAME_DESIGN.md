@@ -12,7 +12,7 @@ All numbers live in `src/data/rules.fixture.ts`; `tests/unit/gameDesignContract.
 
 ## Round loop
 
-1. **Income**: `base 5` gold, plus interest of 1 per 10 banked (cap 5), plus a win/loss streak bonus (2+ → 1, 4+ → 2, 5+ → 3).
+1. **Income**: start with 6 gold. Base income grows by quarter: **5** in Q1 (rounds 1–4), **6** in Q2 (5–8), **7** from Halftime (9–12), and **8** in Q4 and OT (13+). Add interest of 1 per 10 banked (cap 5) and a win/loss streak bonus (2+ → 1, 4+ → 2, 5+ → 3). Every level adds a slot on *both* boards, so the climbing base income and the gentler XP curve below pay for staffing two teams while still letting you bank interest. `npm run balance:economy` prints AI gold, level and board value by round; AI coaches reach about level 7 by round 15, up from 5.9.
 2. **XP**: +2 passive XP from round 2; **Buy XP** costs 4 gold for 4 XP.
 3. **Shop**: 5 offers rolled by your level's odds from the shared pool. Buy, sell (full refund by star value), reroll (2 gold), or **lock** the shop for next round.
 4. **Place**: drag athletes from the 9-slot bench onto the **offense** and **defense** 7×4 hex boards. One athlete may play both sides (two-way).
@@ -80,10 +80,10 @@ Level = athletes allowed **per board** (offense and defense separately), 1 to 9.
 | 2 | 2 | 100 | 0 | 0 | 0 | 0 |
 | 3 | 6 | 75 | 25 | 0 | 0 | 0 |
 | 4 | 10 | 55 | 30 | 15 | 0 | 0 |
-| 5 | 20 | 45 | 33 | 20 | 2 | 0 |
-| 6 | 36 | 30 | 40 | 25 | 5 | 0 |
-| 7 | 48 | 19 | 35 | 35 | 10 | 1 |
-| 8 | 72 | 18 | 25 | 32 | 22 | 3 |
+| 5 | 16 | 45 | 33 | 20 | 2 | 0 |
+| 6 | 28 | 30 | 40 | 25 | 5 | 0 |
+| 7 | 40 | 19 | 35 | 35 | 10 | 1 |
+| 8 | 56 | 18 | 25 | 32 | 22 | 3 |
 | 9 | — | 10 | 20 | 25 | 35 | 10 |
 
 Tier colors: 1 gray, 2 green, 3 blue, 4 purple, 5 gold. The shop bar shows the current odds strip; hover it for the full table.
@@ -158,6 +158,7 @@ The same seed always yields the same play (`tests/unit/sim/determinism.test.ts`)
   - Each play runs huddle → jog to the line → set and cadence → live → whistle → celebration.
   - On big plays: hit-stop, camera shake, particles, a TD/INT/SACK stinger, and an instant replay with letterbox at half speed.
   - Camera modes: broadcast, follow, QB, punch-in, orbit.
+  - **Ball**: carriers hold it in the hand, tucked to the chest. Passes spiral along their flight and kicks tumble end over end. Once the sim lets go (incompletions, fumbles, field goals, the TD spike), `src/arena/ballPhysics.ts` takes over: the ball bounces erratically, slides, settles on its side and stops.
 - Playback at 1×/2×/4× and skip. Opponent series run at 1.5×. Reduced-motion and replay toggles live in settings.
 - Quality presets low/medium/high/auto. Auto steps down when frame rate drops.
 

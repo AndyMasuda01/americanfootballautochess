@@ -17,7 +17,13 @@ export const RULES = {
   /** Real football cap: placed players + walk-ons per side. */
   maxOnField: 11,
   income: {
-    base: 5,
+    /** [from round, base gold]; highest matching entry applies. */
+    baseByRound: [
+      [1, 5],
+      [5, 6],
+      [9, 7],
+      [13, 8],
+    ] as [number, number][],
     interestPer: 10,
     interestCap: 5,
     /** [minimum streak length, bonus gold]; highest matching entry applies. */
@@ -28,14 +34,14 @@ export const RULES = {
     ] as [number, number][],
   },
   interestCap: 5,
-  startingGold: 4,
+  startingGold: 6,
   sellRefundRatio: 1,
   xp: {
     passivePerRound: 2,
     buyCost: 4,
     buyAmount: 4,
     /** XP needed to go from level N to N+1. */
-    toNext: { 1: 2, 2: 2, 3: 6, 4: 10, 5: 20, 6: 36, 7: 48, 8: 72 } as Record<number, number>,
+    toNext: { 1: 2, 2: 2, 3: 6, 4: 10, 5: 16, 6: 28, 7: 40, 8: 56 } as Record<number, number>,
     maxLevel: 9,
   },
   /** Players allowed on each hex board (offense and defense separately) by coach level. */

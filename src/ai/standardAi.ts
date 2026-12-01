@@ -250,9 +250,9 @@ function economyFloor(coach: CoachState, round: number): number {
 
 function wantsXp(coach: CoachState, round: number): boolean {
   if (!canBuyXp(coach)) return false
-  if (coach.personality === 'economy') return coach.gold >= 54
-  if (coach.personality === 'aggressive') return coach.level < 5 && coach.gold >= 8
-  return coach.gold >= 34 || (round >= 6 && coach.level < 6 && coach.gold >= 14)
+  if (coach.personality === 'economy') return coach.gold >= 54 || (round >= 9 && coach.level < 7 && coach.gold >= 50)
+  if (coach.personality === 'aggressive') return (coach.level < 5 || (round >= 9 && coach.level < 7)) && coach.gold >= 8
+  return coach.gold >= 34 || (round >= 6 && coach.level < 6 && coach.gold >= 14) || (round >= 10 && coach.level < 7 && coach.gold >= 20)
 }
 
 function sellWeakest(coach: CoachState, pool: PoolState): { coach: CoachState; pool: PoolState } | null {

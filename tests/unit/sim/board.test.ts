@@ -11,7 +11,7 @@ import { mergeAll, wouldUpgradeTo } from '../../../src/sim/merge.ts'
 import { createInitialPool } from '../../../src/sim/pool.ts'
 import { createRng } from '../../../src/sim/rng.ts'
 import { teamModsFor } from '../../../src/sim/schemes.ts'
-import { buyOffer, createShopOffers, initShop, interestGold, nextStreak, refreshShopForRound, roundIncome, sellValue, streakBonus, toggleShopLock } from '../../../src/sim/shop.ts'
+import { baseIncome, buyOffer, createShopOffers, initShop, interestGold, nextStreak, refreshShopForRound, roundIncome, sellValue, streakBonus, toggleShopLock } from '../../../src/sim/shop.ts'
 import type { AthleteInstance, CoachState } from '../../../src/sim/types.ts'
 
 function coachWith(defs: string[], level = 9, gold = 0): CoachState {
@@ -144,7 +144,13 @@ describe('economy and leveling', () => {
     expect(streakBonus(3)).toBe(1)
     expect(streakBonus(-5)).toBe(3)
     const c = { ...createCoach('a', 'A'), gold: 20, streak: 2 }
-    expect(roundIncome(c)).toEqual({ base: 5, interest: 2, streak: 1, passive: 0, total: 8 })
+    expect(roundIncome(c, 2)).toEqual({ base: 5, interest: 2, streak: 1, passive: 0, total: 8 })
+    expect(roundIncome(c, 9)).toEqual({ base: 7, interest: 2, streak: 1, passive: 0, total: 10 })
+  })
+
+  it('base income steps up every quarter so two boards stay affordable', () => {
+    expect([1, 4, 5, 8, 9, 12, 13, 20].map(baseIncome)).toEqual([5, 5, 6, 6, 7, 7, 8, 8])
+    expect(RULES.startingGold).toBe(6)
     expect(nextStreak(2, 'win')).toBe(3)
     expect(nextStreak(2, 'loss')).toBe(-1)
     expect(nextStreak(-2, 'tie')).toBe(0)

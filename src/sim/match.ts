@@ -179,7 +179,7 @@ export function startRound(match: MatchState): MatchState {
   const coaches = match.coaches.map((c) => {
     if (c.eliminated || match.round <= 1) return c
     const totals = passiveTotals(c)
-    return { ...gainXp(applyRoundIncome(c), RULES.xp.passivePerRound + totals.roundXp), freeRerolls: totals.freeRerolls }
+    return { ...gainXp(applyRoundIncome(c, match.round), RULES.xp.passivePerRound + totals.roundXp), freeRerolls: totals.freeRerolls }
   })
   return { ...match, coaches, pairings: pairCoachesForRound(coaches, match.round, match.matchSeed) }
 }

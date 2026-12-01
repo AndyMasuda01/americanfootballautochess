@@ -5,6 +5,7 @@ import { clearSave, loadMatch, saveMatch, type SaveStore } from '../../../src/ap
 import { PASSIVE_BY_ID, type PassiveCategory } from '../../../src/data/passives.ts'
 import { RULES } from '../../../src/data/rules.fixture.ts'
 import { benchOf } from '../../../src/sim/formation.ts'
+import { baseIncome } from '../../../src/sim/shop.ts'
 
 const NOW = 1_000_000
 
@@ -101,7 +102,7 @@ describe('round flow', () => {
     s = run(s, { type: 'continue', now: NOW })
     expect(s.phase).toBe('prep')
     expect(s.match.round).toBe(2)
-    expect(humanCoach(s).gold).toBeGreaterThanOrEqual(goldBefore + RULES.income.base)
+    expect(humanCoach(s).gold).toBeGreaterThanOrEqual(goldBefore + baseIncome(2))
     expect(humanCoach(s).xp + (humanCoach(s).level - 1) * 100).toBeGreaterThan(0)
   })
 

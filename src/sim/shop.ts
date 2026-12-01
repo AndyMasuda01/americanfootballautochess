@@ -22,19 +22,26 @@ export function streakBonus(streak: number): number {
   return bonus
 }
 
+/** Base gold for a round. It grows by quarter because both boards need more athletes as they grow. */
+export function baseIncome(round: number): number {
+  let base = 0
+  for (const [from, gold] of RULES.income.baseByRound) if (round >= from) base = gold
+  return base
+}
+
 export type IncomeBreakdown = { base: number; interest: number; streak: number; passive: number; total: number }
 
-export function roundIncome(coach: CoachState): IncomeBreakdown {
+export function roundIncome(coach: CoachState, round: number): IncomeBreakdown {
   const totals = passiveTotals(coach)
-  const base = RULES.income.base
+  const base = baseIncome(round)
   const interest = interestGold(coach.gold, totals.interestPer)
   const streak = streakBonus(coach.streak)
   const passive = totals.roundGold
   return { base, interest, streak, passive, total: base + interest + streak + passive }
 }
 
-export function applyRoundIncome(coach: CoachState): CoachState {
-  return { ...coach, gold: coach.gold + roundIncome(coach).total }
+export function applyRoundIncome(coach: CoachState, round: number): CoachState {
+  return { ...coach, gold: coach.gold + roundIncome(coach, round).total }
 }
 
 /** Update a coach's streak after a round: positive for wins, negative for losses, ties reset. */

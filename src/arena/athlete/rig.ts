@@ -23,6 +23,8 @@ export type ChibiRig = {
   /** Face plane: swap its map for an AI decal when one loads. */
   face: THREE.Mesh
   outlines: THREE.Mesh[]
+  /** Palm anchors at the end of each forearm (for carrying the ball). */
+  hands: { L: THREE.Object3D; R: THREE.Object3D }
   height: number
   setOutlines(visible: boolean): void
   dispose(): void
@@ -175,6 +177,7 @@ export function buildChibi(look: AthleteLook, team: TeamColors, walkOn: boolean)
 
   // Arms.
   const bones: Partial<Record<BoneName, THREE.Object3D>> = { hips, spine, head }
+  const hands = { L: new THREE.Object3D(), R: new THREE.Object3D() }
   for (const side of [1, -1] as const) {
     const n = side === 1 ? 'L' : 'R'
     const arm = new THREE.Group()
@@ -194,6 +197,8 @@ export function buildChibi(look: AthleteLook, team: TeamColors, walkOn: boolean)
     const hand = part(geo('hand', () => new THREE.SphereGeometry(0.16, 10, 8)), glove, outlines)
     hand.position.y = -d.arm * 0.6
     fore.add(hand)
+    hands[n].position.y = -d.arm * 0.6
+    fore.add(hands[n])
     bones[`arm${n}` as BoneName] = arm
     bones[`forearm${n}` as BoneName] = fore
 
@@ -225,6 +230,7 @@ export function buildChibi(look: AthleteLook, team: TeamColors, walkOn: boolean)
     bones: bones as Record<BoneName, THREE.Object3D>,
     face,
     outlines,
+    hands,
     height,
     setOutlines(visible: boolean) {
       for (const o of outlines) o.visible = visible
