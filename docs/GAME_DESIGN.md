@@ -194,7 +194,7 @@ The same seed always yields the same play (`tests/unit/sim/determinism.test.ts`)
 ## UX
 
 - Hover any athlete (shop, bench, board, scouted board, live combat) for the full card: ratings, tags with active highlights, role fit, and sell value.
-- Click a coach in the lobby list to scout their boards read-only. Each coach's passives show as badges under their name; hover one to read it, any time, including during combat.
+- Click a coach in the lobby list to scout their boards read-only. The scouted board is mirrored so their front faces the camera (as they will against you), and the shop and play caller hide until you click them again. Each coach's passives show as badges under their name; hover one to read it, any time, including during combat.
 - Hotkeys: **D** reroll, **F** buy XP, **E** sell hovered, **Space** ready, **Tab** switch side, **Esc** pause.
 - The match autosaves at the start of each prep phase. **Continue** on the main menu resumes it.
 
