@@ -112,7 +112,9 @@ export function ShopBar({ coach, shop, dispatch, disabled }: { coach: CoachState
                   {upgrade > 0 && <span className="card__upgrade">→ {'★'.repeat(upgrade)}</span>}
                 </div>
                 <div className="card__body">
-                  <span className="card__name">{def.displayName}</span>
+                  <span className={`card__name${def.displayName.length > 18 ? ' is-long' : ''}`} title={def.displayName}>
+                    {def.displayName}
+                  </span>
                   <span className="card__tags">{tags}</span>
                   <div className="card__foot">
                     <span className="copies" title={`${copies.have}/3 copies toward the next star`}>

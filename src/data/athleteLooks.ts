@@ -48,6 +48,9 @@ const NUMBER_RANGE: Record<Position, [number, number]> = {
   K: [1, 9],
 }
 
+/** Athletes whose portraits are women: never roll stubble or a beard. */
+const NO_FACIAL_HAIR = new Set(['rb_june', 'te_ivy', 'ol_ria', 'lb_zoe', 's_ember'])
+
 function hash(s: string): number {
   let h = 2166136261
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
@@ -66,7 +69,7 @@ function lookFor(id: string, position: Position): AthleteLook {
     eyeBlack: ((h >>> 14) & 1) === 1,
     sleeves: position === 'OL' || position === 'DL' || ((h >>> 15) & 3) === 0,
     headScale: 1 + (((h >>> 18) % 7) - 3) * 0.015,
-    facial: ([0, 0, 1, 2] as const)[(h >>> 21) & 3]!,
+    facial: NO_FACIAL_HAIR.has(id) ? 0 : ([0, 0, 1, 2] as const)[(h >>> 21) & 3]!,
     expression: ([0, 1, 2, 1] as const)[(h >>> 23) & 3]!,
   }
 }

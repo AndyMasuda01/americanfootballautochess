@@ -686,7 +686,8 @@ button {
 }
 .card__art {
   position: relative;
-  height: 84px;
+  flex: 1 1 84px;
+  min-height: 0;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -729,14 +730,20 @@ button {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  flex: 1;
+  flex: none;
 }
 .card__name {
   font-weight: 900;
   font-size: 0.84rem;
-  white-space: nowrap;
+  line-height: 1.1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+.card__name.is-long {
+  font-size: 0.74rem;
 }
 .card__tags {
   font-size: 0.62rem;

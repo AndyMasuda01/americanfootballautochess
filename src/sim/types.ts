@@ -30,6 +30,8 @@ export type AthleteDefinition = {
   ratings: Ratings
   schemeTags: SchemeTag[]
   starScaling: number
+  /** What captions and field labels call him (defaults to the first word of `displayName`). */
+  callName?: string
 }
 
 export type SchemeBreakpointBonus = Partial<Ratings> & {

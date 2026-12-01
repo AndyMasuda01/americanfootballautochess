@@ -1,3 +1,4 @@
+import { ATHLETE_BY_ID, callName } from '../data/athletes.ts'
 import { RULES } from '../data/rules.fixture.ts'
 import { FIELD_CENTER_Y, FIELD_WIDTH, GOAL_X, clampToField, dist, hexToField, runSpeed } from './field.ts'
 import { ROLE_LABELS } from './hex.ts'
@@ -82,8 +83,8 @@ function gauss(rng: Rng): number {
 }
 
 function shortName(u: FieldUnit): string {
-  if (!u.definitionId) return u.displayName
-  return u.displayName.split(' ')[0] ?? u.displayName
+  const def = u.definitionId ? ATHLETE_BY_ID[u.definitionId] : undefined
+  return def ? callName(def) : u.displayName
 }
 
 function sideTag(u: FieldUnit): string {
@@ -1060,7 +1061,7 @@ function finishCarry(
     act(ctx, res.contactT, 'tackle', [res.tackler.uid, carrier.uid], res.path(res.contactT), big)
     if (res.jukes.length) why += `, juked ${res.jukes.map((j) => shortName(j.defender)).join(' and ')}`
     if (missedDives.length) why += `, slipped a diving ${shortName(missedDives[0]!.defender)}`
-    why += divingStop ? `; ${shortName(res.tackler)} dove and tripped him up from behind` : `; ${shortName(res.tackler)} made the stop`
+    why += divingStop ? `; ${shortName(res.tackler)} dove and tripped up the carrier from behind` : `; ${shortName(res.tackler)} made the stop`
     if (res.fumble) {
       fumble = true
       turnover = true

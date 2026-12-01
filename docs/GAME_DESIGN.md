@@ -150,7 +150,7 @@ Calls such as Mesh, Four Verts, Inside Zone, Cover 3, Soft Zone, and Arena Blitz
 1. Builds both lineups from hex boards (role, fit, star and scheme modifiers).
 2. Assigns every unit a job from the play calls.
 3. Steps a 2D simulation: routes and separation, pass rush vs blocks, QB read and throw, catch or break-up or pick, run lanes, pursuit, and tackles.
-4. Emits **tracks** (per-athlete keyframes), the **ball** path, **actions** (snap, throw, catch, tackle, sack, td, int...), presentation events, and a matchup-based **why** caption ("Rex beat Walk-on CB on a Post, 4.2 yards of separation...").
+4. Emits **tracks** (per-athlete keyframes), the **ball** path, **actions** (snap, throw, catch, tackle, sack, td, int...), presentation events, and a matchup-based **why** caption ("Majestic beat Walk-on CB on a Post, 4.2 yards of separation...").
 
 **Pursuit is physical**: each chaser starts from where he actually is on the field (0.22 s reaction after he is freed from his block or route) and keeps a trail of where he has been through the carry. Every move toward the ball, including a juke whiff, a dive's lunge, and the final tackle, runs from the end of that trail at no more than his top speed. Blockers engage and shed at a running pace too. `tests/unit/sim/spatial.test.ts` checks that divers and tacklers never close faster than they can run.
 
@@ -189,3 +189,5 @@ The same seed always yields the same play (`tests/unit/sim/determinism.test.ts`)
 ## Content bounds
 
 28–32 athletes (currently 31), 8 schemes, 8–12 play calls.
+
+Athlete names mix ordinary names with parodies of over-the-top football names: vocabulary-word first names (Velocity Jones, Majestic Swiftwater), nicknames on the birth certificate (Lockdown Smith, Pick-Six Pemberton), names that read like a scouting report (Ria Wallsworth, Mack Truckington), stacked surnames and suffixes (Ace Valentino-Kingsley-Monroe, Bartholomew Footington III), and honorifics (Sir Dashington Reed, Captain Major Vance). They are fictional and avoid real players. An optional `callName` sets what captions and field labels use (for example "Footington" or "Cheeseburger"). Without one, the first word is used. Ids and portraits never change with a rename.
