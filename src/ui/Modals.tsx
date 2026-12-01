@@ -170,7 +170,7 @@ export function PauseMenu({ onLeave }: { onLeave: () => void }) {
   )
 }
 
-export function ResultsModal({ state, onMenu, onAgain }: { state: MatchControllerState; onMenu: () => void; onAgain: () => void }) {
+export function ResultsModal({ state, onMenu, onAgain, showAgain = true }: { state: MatchControllerState; onMenu: () => void; onAgain: () => void; showAgain?: boolean }) {
   const order = standings(state.match.coaches)
   const place = order.findIndex((c) => c.id === state.humanId) + 1
   const won = state.match.winnerId === state.humanId
@@ -192,9 +192,11 @@ export function ResultsModal({ state, onMenu, onAgain }: { state: MatchControlle
           <button className="btn btn--ghost" onClick={onMenu}>
             Main menu
           </button>
-          <button className="btn btn--gold" data-testid="play-again" onClick={onAgain}>
-            Play again
-          </button>
+          {showAgain && (
+            <button className="btn btn--gold" data-testid="play-again" onClick={onAgain}>
+              Play again
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -27,6 +27,7 @@ jobs:
       - name: Build
         env:
           VITE_BASE: /americanfootballautochess/
+          VITE_PARTYKIT_HOST: ${{ vars.VITE_PARTYKIT_HOST }}
         run: npm run build
       - name: SPA fallback for GitHub Pages
         run: cp dist/index.html dist/404.html

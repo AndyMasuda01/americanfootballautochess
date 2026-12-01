@@ -46,12 +46,20 @@ export function initMatch(seed = 42, coachCount = 8): MatchState {
   return { round: 1, coaches, pool: createInitialPool(), matchSeed: seed, winnerId: null, pairings: [] }
 }
 
+/** One coach id, or every human id that should shop for themselves. */
+export type PrepSkip = string | ReadonlySet<string>
+
+function isSkipped(id: string, skip?: PrepSkip): boolean {
+  if (skip == null) return false
+  return typeof skip === 'string' ? id === skip : skip.has(id)
+}
+
 /** Every living AI coach shops, levels, places and calls plays for the round. */
-export function runAiPrep(match: MatchState, skipId?: string): MatchState {
+export function runAiPrep(match: MatchState, skip?: PrepSkip): MatchState {
   let next = match
   for (let i = 0; i < next.coaches.length; i++) {
     const coach = next.coaches[i]!
-    if (coach.eliminated || coach.id === skipId) continue
+    if (coach.eliminated || isSkipped(coach.id, skip)) continue
     const pairing = next.pairings.find((p) => p.aId === coach.id || p.bId === coach.id)
     const oppId = pairing ? (pairing.aId === coach.id ? pairing.bId : pairing.aId) : undefined
     const opponent = next.coaches.find((c) => c.id === oppId || c.id === pairing?.ghostOfId)
@@ -74,13 +82,13 @@ export type PassivePicker = (coach: CoachState, options: string[], quarter: Quar
 export const aiPassivePicker: PassivePicker = (coach, options, _quarter, rng) => chooseAiPassive(coach, options, rng)
 
 /** On a quarter's offering round, every living AI coach takes one of three passives. */
-export function runAiPassives(match: MatchState, skipId?: string, picker: PassivePicker = aiPassivePicker): MatchState {
+export function runAiPassives(match: MatchState, skip?: PrepSkip, picker: PassivePicker = aiPassivePicker): MatchState {
   const offering = offeringForRound(match.round)
   if (!offering) return match
   let next = match
   for (let i = 0; i < next.coaches.length; i++) {
     const coach = next.coaches[i]!
-    if (coach.eliminated || coach.id === skipId) continue
+    if (coach.eliminated || isSkipped(coach.id, skip)) continue
     const seed = offerSeed(next.matchSeed, next.round, coach.id)
     const options = rollOffer(coach, seed, offering.quarter)
     if (!options.length) continue

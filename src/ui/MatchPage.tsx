@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { useNavigate } from 'react-router-dom'
 import { getTestFlags, humanCoach, initHumanMatch, liveRoundScore, type MatchControllerState } from '../app/matchController.ts'
 import { matchReducer, type MatchAction } from '../app/matchReducer.ts'
+import { alignPrepClock, isServerCommand } from '../online/session.ts'
+import type { PrepCommand } from '../online/protocol.ts'
 import { clearSave, loadMatch, saveMatch } from '../app/save.ts'
 import { ArenaScene } from '../arena/ArenaScene.tsx'
 import type { CombatInfo } from '../arena/CombatDirector.tsx'
@@ -21,6 +23,14 @@ declare global {
   interface Window {
     __gridiron?: { getState: () => MatchControllerState; dispatch: (a: MatchAction) => void }
   }
+}
+
+export type OnlineMatch = {
+  sendCommand: (action: PrepCommand) => void
+  sendDone: () => void
+  /** Latest authoritative view. Presentation playback stays local during combat. */
+  synced: MatchControllerState
+  serverNow: number
 }
 
 function initialState(): MatchControllerState {
@@ -50,14 +60,42 @@ function FlashOverlay({ bus }: { bus: FxBus }) {
   return <div ref={ref} className="flash" />
 }
 
-export default function MatchPage() {
-  const [state, rawDispatch] = useReducer(matchReducer, undefined, initialState)
+export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
+  const [state, rawDispatch] = useReducer(matchReducer, undefined, () => online?.synced ?? initialState())
   const navigate = useNavigate()
   const stateRef = useRef(state)
   useEffect(() => {
     stateRef.current = state
   }, [state])
-  const dispatch = useCallback((a: MatchAction) => rawDispatch(a), [])
+  const dispatch = useCallback(
+    (a: MatchAction) => {
+      if (online && isServerCommand(a)) {
+        online.sendCommand(a)
+        return
+      }
+      if (online && (a.type === 'continue' || a.type === 'tick' || a.type === 'new')) {
+        if (a.type === 'continue') online.sendDone()
+        return
+      }
+      rawDispatch(a)
+    },
+    [online],
+  )
+  useEffect(() => {
+    if (!online) return
+    const cur = stateRef.current
+    const next = alignPrepClock(online.synced, online.serverNow)
+    if (next.phase === 'combat' && (cur.phase === 'combat' || cur.phase === 'roundSummary') && cur.match.round === next.match.round) return
+    rawDispatch({
+      type: 'load',
+      state: {
+        ...next,
+        placementSide: cur.placementSide,
+        selectedId: cur.phase === 'prep' && next.phase === 'prep' && cur.match.round === next.match.round ? cur.selectedId : null,
+        log: next.phase === 'finished' ? cur.log : cur.log,
+      },
+    })
+  }, [online])
   const bus = useMemo(() => new FxBus(), [])
   const [latestCombatInfo, setCombatInfo] = useState<CombatInfo | null>(null)
   const combatInfo = state.phase === 'combat' ? latestCombatInfo : null
@@ -73,20 +111,22 @@ export default function MatchPage() {
     }
   }, [dispatch])
 
-  // Soft prep timer (paused time is added back so the clock freezes).
+  // Soft prep timer (paused time is added back so the clock freezes). Online matches use the server clock.
   useEffect(() => {
+    if (online) return
     const id = setInterval(() => {
       if (getUi().paused || getUi().settingsOpen) dispatch({ type: 'pauseExtend', ms: 250 })
       else dispatch({ type: 'tick', now: Date.now() })
     }, 250)
     return () => clearInterval(id)
-  }, [dispatch])
+  }, [dispatch, online])
 
-  // Autosave at prep; a finished match clears the save.
+  // Autosave at prep; a finished match clears the save. Online lobbies are not the local save.
   useEffect(() => {
+    if (online) return
     if (state.phase === 'prep') saveMatch(state)
     if (state.phase === 'finished') clearSave()
-  }, [state])
+  }, [state, online])
 
   useEffect(() => {
     if (state.phase !== 'prep') setUi({ scoutingId: null, playCallerOpen: false, hover: null })
@@ -230,6 +270,7 @@ export default function MatchPage() {
         <ResultsModal
           state={state}
           onMenu={leave}
+          showAgain={!online}
           onAgain={() => dispatch({ type: 'new', seed: Math.floor(Math.random() * 1e9), flags: state.testFlags, now: Date.now() })}
         />
       )}

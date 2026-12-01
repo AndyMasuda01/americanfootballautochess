@@ -54,6 +54,9 @@ export function MainMenu() {
           >
             New match
           </button>
+          <button className="btn" data-testid="play-online" onClick={() => navigate('/online')}>
+            Play online
+          </button>
           <button className="btn btn--ghost" onClick={() => setSettings(true)}>
             Settings
           </button>

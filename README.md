@@ -4,6 +4,8 @@ Browser American-football auto-battler in the style of TFT. You play an 8-coach 
 
 **Play online:** [andymasuda01.github.io/americanfootballautochess](https://andymasuda01.github.io/americanfootballautochess/)
 
+Multiplayer lobbies run on PartyServer, a Cloudflare Worker you deploy to your own free Cloudflare account (PartyKit’s hosted service shut down in October 2026). Locally: `npm run party:dev`, then `npm run dev`, and open Play online. The invite link is `/lobby/CODE`. Sign in once with `npx wrangler login`, deploy with `npm run party:deploy`, and set `VITE_PARTYKIT_HOST` to the `*.workers.dev` host it prints (no scheme). The Pages workflow reads that same variable.
+
 ## Quick start
 
 ```bash
@@ -18,6 +20,8 @@ Production builds deploy to GitHub Pages on every push to `main` (see `.github/w
 | Script | Purpose |
 |--------|---------|
 | `npm run dev` | Vite dev server |
+| `npm run party:dev` | Local lobby server (port 8787) |
+| `npm run party:deploy` | Deploy the lobby server to your Cloudflare account |
 | `npm run build` | Typecheck + production build |
 | `npm run check` | Typecheck + lint + all Vitest suites |
 | `npm test` | Vitest unit and integration tests |
