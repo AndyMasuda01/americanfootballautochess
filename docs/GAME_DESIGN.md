@@ -17,7 +17,7 @@ All numbers live in `src/data/rules.fixture.ts`; `tests/unit/gameDesignContract.
 3. **Shop**: 5 offers rolled by your level's odds from the shared pool. Buy, sell (full refund by star value), reroll (2 gold), or **lock** the shop for next round. You can also lock a single card with its padlock. That athlete stays in his slot through rerolls and new rounds until you buy him or unlock him, unless the shared pool runs out of him.
 4. **Place**: drag athletes from the 9-slot bench onto the **offense** and **defense** 7×4 hex boards. One athlete may play both sides (two-way).
 5. **Call**: choose one offensive and one defensive play call. Each drawer entry shows an adaptive diagram of the call drawn over your actual board.
-6. **Ready**: press Ready (Space), or the 45 s soft timer auto-readies. Pausing freezes the timer. The last 3 seconds tick with a rising shot-clock beep and a pulse on the timer.
+6. **Ready**: press Ready (Space), or the 75 s soft timer auto-readies (long enough to set and scout both an offense and a defense board). Pausing freezes the timer. The last 3 seconds tick with a rising shot-clock beep and a pulse on the timer.
 7. **Combat**: series play out, ending in a round summary (outcome, every lobby line, merges).
 
 On rounds 1, 5, 9 and 13 a **passive offering** pops up before you can Ready (see below).

@@ -17,7 +17,7 @@ describe('game design contract fixture', () => {
     expect(RULES.coachLevelBoardSize[1]).toBe(1)
     expect(RULES.coachLevelBoardSize[9]).toBe(9)
     expect(RULES.seriesStartYardline).toBe(25)
-    expect(RULES.prepTimerMs).toBe(45_000)
+    expect(RULES.prepTimerMs).toBe(75_000)
   })
 
   it('content counts within MVP bounds', () => {

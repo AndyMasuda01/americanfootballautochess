@@ -85,7 +85,8 @@ export const RULES = {
   athleteCountBounds: { min: 28, max: 32 },
   schemeCount: 8,
   playCallCountBounds: { min: 8, max: 12 },
-  prepTimerMs: 45_000,
+  /** Long enough to set and scout both an offense and a defense board. */
+  prepTimerMs: 75_000,
 } as const
 
 export type Rules = typeof RULES
