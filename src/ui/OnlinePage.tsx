@@ -82,7 +82,8 @@ export function OnlineMenu() {
 export function LobbyPage() {
   const { code = '' } = useParams()
   const navigate = useNavigate()
-  const [name] = useCoachName()
+  const [name, setName] = useCoachName()
+  const [draft, setDraft] = useState('')
   const [snap, setSnap] = useState<WireSnapshot | null>(null)
   const [error, setError] = useState<string | null>(partyHost() ? null : 'No multiplayer host configured.')
   const [copied, setCopied] = useState(false)
@@ -121,12 +122,28 @@ export function LobbyPage() {
 
   if (!name.trim()) {
     return (
-      <div className="menu">
+      <div className="menu" data-testid="lobby-name">
         <div className="menu__card panel">
-          <p className="menu__sub">Set your name before joining a lobby.</p>
-          <button className="btn btn--gold" onClick={() => navigate('/online')}>
-            Back
-          </button>
+          <h1 className="menu__title">
+            <div>{room}</div>
+          </h1>
+          <p className="menu__sub">Pick a name to join this lobby.</p>
+          <form
+            className="menu__buttons"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const next = draft.trim()
+              if (next) setName(next)
+            }}
+          >
+            <label className="online__name">
+              Your name
+              <input data-testid="lobby-name-input" value={draft} maxLength={24} autoFocus onChange={(e) => setDraft(e.target.value)} placeholder="Coach" />
+            </label>
+            <button className="btn btn--gold" type="submit" disabled={!draft.trim()}>
+              Join lobby
+            </button>
+          </form>
         </div>
       </div>
     )
