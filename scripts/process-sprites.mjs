@@ -209,6 +209,24 @@ function dye(data, i, r, g, b, rgb) {
   data[i + 2] = Math.round(rgb[2] * rel)
 }
 
+/** A colored fringe sitting on the arm, not the jersey. The flood stops there. */
+function onSkin(data, w, h, channels, x, y) {
+  let skin = 0
+  let n = 0
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (!dx && !dy) continue
+      const xx = x + dx
+      const yy = y + dy
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue
+      n++
+      const i = (yy * w + xx) * channels
+      if (isSkin(data[i], data[i + 1], data[i + 2])) skin++
+    }
+  }
+  return n > 0 && skin / n >= 0.5
+}
+
 function floodTrim(data, w, h, channels, rgb, accept, yMin, abandonAbove) {
   const seen = new Uint8Array(w * h)
   let count = 0
@@ -236,7 +254,7 @@ function floodTrim(data, w, h, channels, rgb, accept, yMin, abandonAbove) {
         const r = data[i]
         const g = data[i + 1]
         const b = data[i + 2]
-        if (!accept(r, g, b) || touchesBackdrop(data, w, h, channels, xx, yy)) continue
+        if (!accept(r, g, b) || touchesBackdrop(data, w, h, channels, xx, yy) || onSkin(data, w, h, channels, xx, yy)) continue
         if (abandonAbove !== null && yy < abandonAbove) abandon = true
         painted.push(i, r, g, b)
         dye(data, i, r, g, b, rgb)
@@ -346,9 +364,10 @@ async function face(file, out) {
 async function main() {
   await mkdir(OUT_PORTRAIT, { recursive: true })
   await mkdir(OUT_FACE, { recursive: true })
-  const files = (await readdir(SRC)).filter((f) => /\.(jpe?g|png)$/i.test(f)).sort()
+  const only = new Set(process.argv.slice(2))
+  const files = (await readdir(SRC)).filter((f) => /\.(jpe?g|png)$/i.test(f) && (!only.size || only.has(f.replace(/\.[^.]+$/, '')))).sort()
   const costs = await athleteCosts()
-  const manifest = { version: 1, portraits: {}, faces: {} }
+  const manifest = only.size ? JSON.parse(await readFile(MANIFEST, 'utf8')) : { version: 1, portraits: {}, faces: {} }
   for (const f of files) {
     const id = f.replace(/\.[^.]+$/, '')
     const src = path.join(SRC, f)
