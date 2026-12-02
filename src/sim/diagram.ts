@@ -4,7 +4,7 @@ import { hexToField } from './field.ts'
 import { buildLineup } from './lineup.ts'
 import { passiveTotals } from './passives.ts'
 import type { Vec } from './motion.ts'
-import { defAssignment, offAssignment, pickQb, ROUTE_NAMES, routeWaypoints, ZONE_RADIUS, zoneCenter } from './playResolver.ts'
+import { defAssignment, meetingPoint, meshPace, offAssignment, pickCenter, pickQb, ROUTE_NAMES, routeWaypoints, runLane, snapCatchTime, ZONE_RADIUS, zoneCenter } from './playResolver.ts'
 import { teamModsFor } from './schemes.ts'
 import type { CoachState, Side } from './types.ts'
 
@@ -42,19 +42,34 @@ export function buildPlayDiagram(coach: CoachState, side: Side, callId: string):
 
   if (side === 'offense') {
     const qb = pickQb(units)
+    const runners = units.filter((u) => u.uid !== qb.uid && offAssignment(u, call, qb).kind === 'run')
+    const carrier = [...runners].sort((a, b) => b.ratings.speed + b.ratings.power + b.ratings.vision - (a.ratings.speed + a.ratings.power + a.ratings.vision))[0]
+    const center = pickCenter(units, qb)
+    const snap = snapCatchTime(at(center.uid), at(qb.uid))
+    const mesh = carrier ? meetingPoint(at(qb.uid), at(carrier.uid), meshPace(qb.ratings.speed), meshPace(carrier.ratings.speed), snap) : null
+    const faker = units.find((u) => u.uid !== qb.uid && offAssignment(u, call, qb).kind === 'fake')
+    const fakeMesh = faker ? meetingPoint(at(qb.uid), at(faker.uid), meshPace(qb.ratings.speed), meshPace(faker.ratings.speed), snap) : null
     for (const u of units) {
       const s = at(u.uid)
       const a = offAssignment(u, call, qb)
       if (a.kind === 'route' || a.kind === 'chip' || (a.kind === 'fake' && a.then !== 'block')) {
         const route = a.kind === 'route' ? a.route : (a.then as keyof typeof ROUTE_NAMES)
         marks.push({ kind: 'route', uid: u.uid, points: routeWaypoints(route, s), label: ROUTE_NAMES[route] })
+      } else if (a.kind === 'fake' && fakeMesh) {
+        marks.push({ kind: 'route', uid: u.uid, points: [s, fakeMesh], label: 'Fake' })
+      } else if (a.kind === 'run' && mesh && u.uid === carrier?.uid) {
+        marks.push({ kind: 'run', uid: u.uid, points: [s, mesh, { x: losX + 8, y: mesh.y }], label: a.gap === 'inside' ? 'Inside run' : 'Outside run' })
       } else if (a.kind === 'run') {
-        const lane = a.gap === 'inside' ? s.y + (s.y < 26.65 ? 2 : -2) : s.y + (s.y < 26.65 ? -8 : 8)
+        const lane = runLane(s, a.gap === 'inside' ? 'inside' : 'outside')
         marks.push({ kind: 'run', uid: u.uid, points: [s, { x: losX, y: lane }, { x: losX + 8, y: lane }], label: a.gap === 'inside' ? 'Inside run' : 'Outside run' })
       } else if (a.kind === 'qb_draw') {
-        marks.push({ kind: 'run', uid: u.uid, points: [s, { x: s.x - 2, y: s.y }, { x: losX + 8, y: s.y }], label: 'QB draw' })
+        const lane = runLane(s, 'draw')
+        marks.push({ kind: 'run', uid: u.uid, points: [s, { x: s.x - 2, y: lane }, { x: losX + 8, y: lane }], label: 'QB draw' })
+      } else if (a.kind === 'qb_handoff' && mesh) {
+        marks.push({ kind: 'route', uid: u.uid, points: [s, mesh], label: 'Handoff' })
       } else if (a.kind === 'qb_drop') {
-        marks.push({ kind: 'route', uid: u.uid, points: [s, { x: s.x - a.steps * 0.9, y: s.y }], label: `${a.steps}-step drop` })
+        const spot = { x: s.x - a.steps * 0.9, y: s.y }
+        marks.push({ kind: 'route', uid: u.uid, points: fakeMesh ? [s, fakeMesh, spot] : [s, spot], label: `${a.steps}-step drop` })
       } else {
         marks.push({ kind: 'block', uid: u.uid, points: [s, { x: s.x + 1.2, y: s.y }] })
       }

@@ -157,7 +157,7 @@ export const PASSIVES: PassiveDefinition[] = [
     icon: '🎯',
     category: 'offense',
     effects: () => ({ offense: { pass: 9, hands: 7, passBias: 0.05 } }),
-    text: () => 'Offense: +9 Pass, +7 Hands, and you throw a little more.',
+    text: () => 'Offense only: +9 Pass, +7 Hands, and you throw a little more.',
   },
   {
     id: 'ground_pound',
@@ -165,7 +165,7 @@ export const PASSIVES: PassiveDefinition[] = [
     icon: '🐂',
     category: 'offense',
     effects: () => ({ offense: { power: 9, block: 8, runBias: 0.08 } }),
-    text: () => 'Offense: +9 Power, +8 Block, and you run a little more.',
+    text: () => 'Offense only: +9 Power, +8 Block, and you run a little more.',
   },
   {
     id: 'two_minute_drill',
@@ -198,7 +198,7 @@ export const PASSIVES: PassiveDefinition[] = [
     icon: '🧱',
     category: 'defense',
     effects: () => ({ defense: { power: 9, block: 7, pressure: 0.06 } }),
-    text: () => 'Defense: +9 Power, +7 Block (shedding), and more pressure.',
+    text: () => 'Defense only: +9 Power, +7 Block (shedding), and more pressure.',
   },
   {
     id: 'ball_hawks',
@@ -206,7 +206,7 @@ export const PASSIVES: PassiveDefinition[] = [
     icon: '🦅',
     category: 'defense',
     effects: () => ({ defense: { cover: 10, hands: 9, coverage: 0.14 } }),
-    text: () => 'Defense: +10 Cover, +9 Hands, and much tighter coverage.',
+    text: () => 'Defense only: +10 Cover, +9 Hands, and much tighter coverage.',
   },
   {
     id: 'blitz_package',
@@ -214,7 +214,7 @@ export const PASSIVES: PassiveDefinition[] = [
     icon: '⚡',
     category: 'defense',
     effects: () => ({ defense: { speed: 6, vision: 5, pressure: 0.12 } }),
-    text: () => 'Defense: +6 Speed, +5 Vision, and much more pressure.',
+    text: () => 'Defense only: +6 Speed, +5 Vision, and much more pressure.',
   },
   // Team
   {

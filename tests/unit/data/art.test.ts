@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { faceDecalUrl, portraitUrl } from '../../../src/data/art.ts'
 import { ATHLETES } from '../../../src/data/athletes.ts'
 // @ts-expect-error plain JS build script without type declarations
-import { keyMagenta } from '../../../scripts/process-sprites.mjs'
+import { keyMagenta, recolorCrownStripe } from '../../../scripts/process-sprites.mjs'
 
 const PUBLIC = path.resolve(import.meta.dirname, '../../../public')
 
@@ -24,6 +24,26 @@ describe('athlete art manifest', () => {
   it('unknown art ids fall back to null', () => {
     expect(portraitUrl('nope')).toBeNull()
     expect(faceDecalUrl('nope')).toBeNull()
+  })
+})
+
+describe('recolorCrownStripe', () => {
+  it('paints the crown stripe the rarity color and leaves the jersey number', () => {
+    const w = 80
+    const h = 80
+    const d = new Uint8Array(w * h * 4)
+    for (let i = 0; i < d.length; i += 4) d.set([232, 0, 138, 255], i)
+    const paint = (x, y, rgb: number[]) => d.set([...rgb, 255], (y * w + x) * 4)
+    for (let y = 8; y < 16; y++) for (let x = 28; x < 36; x++) paint(x, y, [250, 190, 20])
+    for (let y = 40; y < 52; y++) for (let x = 30; x < 40; x++) paint(x, y, [250, 190, 20])
+    const changed = recolorCrownStripe(d, w, h, 4, [0x9a, 0xa3, 0xad])
+    expect(changed).toBeGreaterThan(20)
+    const crown = (12 * w + 32) * 4
+    expect(d[crown]).toBeLessThan(190)
+    expect(d[crown + 2]).toBeGreaterThan(d[crown + 1] - 40)
+    const number = (46 * w + 34) * 4
+    expect(d[number]).toBe(250)
+    expect(d[number + 1]).toBe(190)
   })
 })
 

@@ -138,7 +138,7 @@ export function pickQb(off: FieldUnit[]): FieldUnit {
   return [...pool].sort((a, b) => b.ratings.pass - a.ratings.pass)[0]!
 }
 
-function pickCenter(off: FieldUnit[], qb: FieldUnit): FieldUnit {
+export function pickCenter(off: FieldUnit[], qb: FieldUnit): FieldUnit {
   const line = off.filter((u) => u.role === 'LINE')
   if (!line.length) return qb
   return [...line].sort((a, b) => Math.abs(a.hex.col - 3) - Math.abs(b.hex.col - 3))[0]!
@@ -164,6 +164,33 @@ function pickupContact(back: Vec, rusher: Vec, rusherSpeed: number): { contact: 
   return { contact, engT: Math.max(0.45, dist(rusher.x, rusher.y, contact.x + 0.45, contact.y) / (rusherSpeed * 0.8)) }
 }
 
+/**
+ * How long a smoothstep needs to cover `yards` with its fastest moment at `speed`.
+ * The curve peaks at 1.5 times the average, so the window is 1.5 times distance over speed.
+ */
+function smoothTravel(yards: number, speed: number): number {
+  return (yards / Math.max(0.5, speed)) * 1.5
+}
+
+/** When a defender running at `speed` reaches a moving spot, and the spot he actually runs to. */
+function closeOn(from: Vec, at: (t: number) => Vec, speed: number, minT = 0.35): { arrive: number; spot: Vec } {
+  let t = minT
+  let spot = at(t)
+  for (let i = 0; i < 4; i++) {
+    t = Math.max(minT, smoothTravel(dist(from.x, from.y, spot.x, spot.y), speed))
+    spot = at(t)
+  }
+  const arrive = Math.max(minT, smoothTravel(dist(from.x, from.y, spot.x, spot.y), speed))
+  return { arrive, spot }
+}
+
+/** Where a lineman's rusher meets him, and how long that step takes at his real speed. */
+function lineEngage(rusher: Vec, blocker: Vec, speed: number): number {
+  const contact: Vec = { x: blocker.x - 0.2, y: (blocker.y + rusher.y) / 2 }
+  const engaged: Vec = { x: contact.x + 0.45, y: contact.y }
+  return Math.max(0.45, smoothTravel(dist(rusher.x, rusher.y, engaged.x, engaged.y), speed))
+}
+
 /** How far a man defender is from picking up a receiver by alignment: mostly lateral, a little depth. */
 function manCost(ctx: Ctx, d: FieldUnit, r: FieldUnit): number {
   const ds = startOf(ctx, d.uid)
@@ -173,6 +200,40 @@ function manCost(ctx: Ctx, d: FieldUnit, r: FieldUnit): number {
 
 function towardMiddle(y: number): number {
   return y < FIELD_CENTER_Y ? 1 : -1
+}
+
+/**
+ * The downhill lane for a runner lined up at `start`. Inside zone takes a short step toward the
+ * middle. An outside run bounces away from it. A draw stays on the track he is already on.
+ */
+export function runLane(start: Vec, style: 'inside' | 'outside' | 'draw'): number {
+  const nudge = style === 'inside' ? 2 : style === 'outside' ? -8 : 0
+  return clamp(start.y + towardMiddle(start.y) * nudge, 2, FIELD_WIDTH - 2)
+}
+
+/** Pace for closing on a mesh. The smoothstep peak stays inside a runner's real speed. */
+export function meshPace(speedRating: number): number {
+  return Math.max(1.2, runSpeed(speedRating) / 1.15)
+}
+
+/**
+ * Where the exchange happens when both run at their own pace. The quarterback cannot leave until
+ * `qbDelay` (the snap), so a slow snap or a much faster back puts the mesh closer to him.
+ */
+export function meetingPoint(qb: Vec, back: Vec, qbPace: number, backPace: number, qbDelay = 0): Vec {
+  const span = dist(qb.x, qb.y, back.x, back.y)
+  if (span < 0.4) return { x: (qb.x + back.x) / 2, y: (qb.y + back.y) / 2 }
+  const q = Math.max(0.5, qbPace)
+  const b = Math.max(0.5, backPace)
+  const t = (span + Math.max(0, qbDelay) * q) / (q + b)
+  const qbTravel = Math.min(span, Math.max(0, t - qbDelay) * q)
+  const f = qbTravel / span
+  return { x: qb.x + (back.x - qb.x) * f, y: qb.y + (back.y - qb.y) * f }
+}
+
+/** How long the snap takes. A center next to the quarterback stays on the normal beat; extra yards add time. */
+export function snapCatchTime(from: Vec, to: Vec): number {
+  return round3(0.28 + Math.max(0, dist(from.x, from.y, to.x, to.y) - 2) / 16)
 }
 
 export function routeWaypoints(route: RouteType, s: Vec, depthScale = 1): Vec[] {
@@ -261,10 +322,8 @@ const DIVE_EXTRA = 1.0
 const DIVE_ATTEMPT = 0.55
 /** How long a broken tackle carries the defender past the carrier before he can turn around. */
 const WHIFF_TIME = 0.4
-/** How long a missed dive slides before he can get up. */
+/** How long a missed dive slides before he stops and stays down. */
 const DIVE_SLIDE_TIME = 0.35
-/** Time to get back on his feet after that slide. */
-const GET_UP = 0.45
 /** Yards the carrier must be in front of a pursuer before a missed tackle is allowed again. */
 const AHEAD = 0.4
 
@@ -398,16 +457,7 @@ function runCarrier(
           fallFrom(at, near.t, 0.8 + n(carrier.ratings.power) * 0.8)
           break
         }
-        // One more chase if the carrier is still in front after he gets up.
-        const slide = diveSlide(hit, false, direction)
-        const recoverT = near.t + DIVE_SLIDE_TIME + GET_UP
-        if (c.retries < 1 && runnerPullsAhead(path.at, path.endT, recoverT, slide, direction)) {
-          attempt.resume = { t: recoverT, p: slide }
-          c.retries = 1
-          c.diveChecked = false
-          c.trail = [...c.trail, { t: recoverT, p: slide }]
-          remaining.push(c)
-        }
+        // A miss stays on the ground. He does not get up and chase.
       }
       continue
     }
@@ -550,19 +600,19 @@ function contactOverrides(ctx: Ctx, res: CarrierResult, direction: 1 | -1 = 1): 
     ctx.motion.set(d.uid, sequence(parts))
     handled.add(d.uid)
   }
-  // Divers run to a launch point, fly the last stretch at the carrier's heels, then slide out (and stay down on a miss).
+  // Divers run to a launch point, fly the last stretch at the carrier's heels, then slide and stay down.
   for (const dv of res.dives) {
     const d = dv.defender
     const before = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
     const launchT = dv.t - DIVE_AIR
-    const slide = dv.resume?.p ?? diveSlide(dv.hit, dv.made, direction)
-    const parts: { from: number; fn: MotionFn }[] = [
-      { from: 0, fn: chaseMotion(before, dv.trail, [{ t: launchT, p: dv.launch }, { t: dv.t, p: dv.hit }]) },
-      { from: dv.t, fn: easeBetween(dv.hit, slide, dv.t, dv.t + DIVE_SLIDE_TIME) },
-    ]
-    const again = resumedChase(res, dv.resume, runSpeed(d.ratings.speed) * 0.92)
-    if (again && dv.resume) parts.push({ from: dv.resume.t, fn: again })
-    ctx.motion.set(d.uid, sequence(parts))
+    const slide = diveSlide(dv.hit, dv.made, direction)
+    ctx.motion.set(
+      d.uid,
+      sequence([
+        { from: 0, fn: chaseMotion(before, dv.trail, [{ t: launchT, p: dv.launch }, { t: dv.t, p: dv.hit }]) },
+        { from: dv.t, fn: easeBetween(dv.hit, slide, dv.t, dv.t + DIVE_SLIDE_TIME) },
+      ]),
+    )
     handled.add(d.uid)
   }
   if (res.tackler && !res.dives.some((dv) => dv.made)) {
@@ -620,24 +670,37 @@ function resolvePass(ctx: Ctx): Outcome {
   const qbAssign = offAssignment(qb, input.offenseCall, qb)
   const steps = qbAssign.kind === 'qb_drop' ? qbAssign.steps : 5
   const dropYards = steps === 3 ? 1.2 : steps === 5 ? 2.5 : 4
-  const dropT = (steps === 3 ? 0.6 : steps === 5 ? 0.95 : 1.3) + (isPA ? 0.45 : 0)
+  const dropDur = steps === 3 ? 0.3 : steps === 5 ? 0.65 : 1.0
   const qbStart = startOf(ctx, qb.uid)
   const qbSpot: Vec = { x: qbStart.x - dropYards, y: qbStart.y }
+  const snapCatch = snapCatchTime(startOf(ctx, center.uid), qbStart)
 
-  // Play-action: the QB turns to fake to the back first.
+  // Play-action: the back and the quarterback meet for the fake. A wider split makes the fake later.
   const backs = off.filter((u) => u.uid !== qb.uid && offAssignment(u, input.offenseCall, qb).kind === 'fake')
   const fakeBack = backs[0]
   // Linebackers bite as hard as the back is a threat to run; a walk-on sells it for about 1 yard of separation.
   const fakeSell = fakeBack ? clamp(1.75 * (0.4 * n(fakeBack.ratings.speed) + 0.4 * n(fakeBack.ratings.power) + 0.2 * n(fakeBack.ratings.vision)), 0.3, 2.2) : 0.3
+  let fakeT = snapCatch
+  let fakeMesh: Vec | null = null
+  let dropT: number
   let qbMotion: MotionFn
   if (isPA && fakeBack) {
-    const mesh: Vec = { x: qbStart.x - 0.8, y: qbStart.y + (startOf(ctx, fakeBack.uid).y >= qbStart.y ? 1.2 : -1.2) }
+    const backStart = startOf(ctx, fakeBack.uid)
+    const qbPace = meshPace(qb.ratings.speed)
+    const backPace = meshPace(fakeBack.ratings.speed)
+    fakeMesh = meetingPoint(qbStart, backStart, qbPace, backPace, snapCatch)
+    const qbLeg = dist(qbStart.x, qbStart.y, fakeMesh.x, fakeMesh.y) / qbPace
+    const backLeg = dist(backStart.x, backStart.y, fakeMesh.x, fakeMesh.y) / backPace
+    fakeT = Math.max(snapCatch + qbLeg, backLeg) + 0.1
+    dropT = fakeT + dropDur
+    const mesh = fakeMesh
     qbMotion = sequence([
-      { from: 0, fn: easeBetween(qbStart, mesh, 0.3, 0.75) },
-      { from: 0.75, fn: easeBetween(mesh, qbSpot, 0.75, dropT) },
+      { from: 0, fn: easeBetween(qbStart, mesh, snapCatch, Math.max(snapCatch + 0.05, snapCatch + qbLeg)) },
+      { from: fakeT, fn: easeBetween(mesh, qbSpot, fakeT, dropT) },
     ])
   } else {
-    qbMotion = easeBetween(qbStart, qbSpot, 0.3, dropT)
+    dropT = snapCatch + dropDur
+    qbMotion = easeBetween(qbStart, qbSpot, snapCatch, dropT)
   }
   ctx.motion.set(qb.uid, qbMotion)
 
@@ -706,10 +769,23 @@ function resolvePass(ctx: Ctx): Outcome {
     let pWin = logistic(margin * 6 - 1.05)
     if (kind === 'contain') pWin *= 0.6
     const won = rng() < pWin
-    const engT = pair!.pickup ? pickupContact(startOf(ctx, blocker.uid), rs, speed).engT : 0.45
+    const engT = pair!.pickup ? pickupContact(startOf(ctx, blocker.uid), rs, speed).engT : lineEngage(rs, startOf(ctx, blocker.uid), speed)
     const winT = Math.max(engT, 1.5 - clamp(margin, -0.2, 0.3) * 1.5 + rng() * 0.6)
     const arrival = winT + 6.5 / speed + 0.2
     rushResults.push({ rusher: r, blocker, won, winT, arrival, margin, pickup: pair!.pickup, chip: chipper ?? null })
+  }
+  // A back who has to cross the formation for the fake cannot also be blocking during the trip.
+  if (fakeBack && fakeMesh) {
+    for (const r of rushResults) {
+      if (r.blocker?.uid !== fakeBack.uid) continue
+      const rs = startOf(ctx, r.rusher.uid)
+      const leg = dist(fakeMesh.x, fakeMesh.y, rs.x, rs.y)
+      const earliest = fakeT + leg / meshPace(fakeBack.ratings.speed)
+      if (r.winT < earliest) {
+        r.arrival += earliest - r.winT
+        r.winT = earliest
+      }
+    }
   }
   const winners = rushResults.filter((r) => r.won).sort((a, b) => a.arrival - b.arrival)
   const pressure = winners[0] ?? null
@@ -873,23 +949,39 @@ function resolvePass(ctx: Ctx): Outcome {
     if (covered && (kind === 'man' || kind === 'bracket')) {
       const sep = sepOf.get(covered.u.uid) ?? 1
       const cushion = kind === 'bracket' ? 3 : 0
-      ctx.motion.set(d.uid, (t) => {
+      const speed = runSpeed(d.ratings.speed)
+      const aim = (t: number) => {
+        const rp = covered.path.at(t)
+        return { x: rp.x + cushion, y: rp.y }
+      }
+      const { arrive, spot } = closeOn(ds, aim, speed)
+      const align = easeBetween(ds, spot, 0, arrive)
+      const mirror = (t: number) => {
         const rp = covered.path.at(t)
         const grow = clamp(t / Math.max(0.5, covered.readT), 0, 1)
         const gap = 0.7 + Math.max(0, sep) * grow * 0.8
-        const align = easeBetween(ds, { x: rp.x + cushion, y: rp.y }, 0, 0.6)(t)
-        return t < 0.6 ? align : { x: rp.x - gap * 0.6 + cushion, y: rp.y + (ds.y > rp.y ? 0.6 : -0.6) * grow }
+        return { x: rp.x - gap * 0.6 + cushion, y: rp.y + (ds.y > rp.y ? 0.6 : -0.6) * grow }
+      }
+      const joined = mirror(arrive)
+      const hold = { x: spot.x - joined.x, y: spot.y - joined.y }
+      ctx.motion.set(d.uid, (t) => {
+        if (t < arrive) return align(t)
+        const m = mirror(t)
+        return { x: m.x + hold.x, y: m.y + hold.y }
       })
     } else {
       const zk = (kind === 'zone_deep' || kind === 'bracket' ? 'zone_deep' : kind === 'zone_flat' ? 'zone_flat' : 'zone_hook') as 'zone_deep' | 'zone_flat' | 'zone_hook'
       const zc = zoneCenter(zk, ds, los)
-      const bite = isPA && fakeBack && (d.role === 'BOX' || kind === 'zone_hook') ? 0.2 + 0.25 * fakeSell : 0
-      const bitten: Vec = bite ? { x: ds.x - 1, y: ds.y } : ds
-      const step = easeBetween(ds, bitten, 0.1, 0.15 + bite)
-      const drop = polyline([bitten, zc], runSpeed(d.ratings.speed) * 0.85, 0.15 + bite)
+      const biting = isPA && !!fakeBack && (d.role === 'BOX' || kind === 'zone_hook')
+      const biteLen = biting ? 0.2 + 0.25 * fakeSell : 0
+      const biteStart = biting ? Math.max(0.05, fakeT - biteLen) : 0.1
+      const biteEnd = biteStart + (biting ? biteLen : 0.05)
+      const bitten: Vec = biting ? { x: ds.x - 1, y: ds.y } : ds
+      const step = easeBetween(ds, bitten, biteStart, biteEnd)
+      const drop = polyline([bitten, zc], runSpeed(d.ratings.speed) * 0.85, biteEnd)
       const mine = receivers.filter((r) => coverage.get(r.u.uid)?.defender?.uid === d.uid)
       ctx.motion.set(d.uid, (t) => {
-        if (t < 0.15 + bite) return step(t)
+        if (t < biteEnd) return step(t)
         const base = drop.at(t)
         if (!mine.length || t < drop.endT) return base
         const rp = mine[0]!.path.at(t)
@@ -905,7 +997,15 @@ function resolvePass(ctx: Ctx): Outcome {
     const matchup = rushResults.find((r) => r.blocker?.uid === b.uid)
     const set: Vec = { x: bs.x - 1.1, y: bs.y }
     if (!matchup) {
-      ctx.motion.set(b.uid, easeBetween(bs, set, 0, 0.5))
+      if (fakeBack?.uid === b.uid && fakeMesh) {
+        ctx.motion.set(
+          b.uid,
+          sequence([
+            { from: 0, fn: easeBetween(bs, fakeMesh, 0, Math.max(0.05, fakeT - 0.1)) },
+            { from: fakeT, fn: easeBetween(fakeMesh, set, fakeT, fakeT + 0.5) },
+          ]),
+        )
+      } else ctx.motion.set(b.uid, easeBetween(bs, set, 0, 0.5))
       continue
     }
     const r = matchup.rusher
@@ -914,12 +1014,16 @@ function resolvePass(ctx: Ctx): Outcome {
     const contact: Vec = pick ? pick.contact : { x: set.x + 0.9, y: (set.y + rs.y) / 2 }
     const engagedB: Vec = { x: contact.x - 0.45, y: contact.y }
     const engagedR: Vec = { x: contact.x + 0.45, y: contact.y }
-    const engT = pick ? pick.engT : 0.45
+    const fakeTarget = fakeBack?.uid === b.uid ? fakeMesh : null
+    const sellingFake = fakeTarget !== null
+    const engT = sellingFake ? matchup.winT : pick ? pick.engT : lineEngage(rs, bs, runSpeed(r.ratings.speed))
     const winT = matchup.winT
+    const approach = fakeTarget ? easeBetween(bs, fakeTarget, 0, Math.max(0.05, fakeT - 0.1)) : easeBetween(bs, engagedB, 0, engT)
     ctx.motion.set(
       b.uid,
       sequence([
-        { from: 0, fn: easeBetween(bs, engagedB, 0, engT) },
+        { from: 0, fn: approach },
+        ...(fakeTarget ? [{ from: fakeT, fn: easeBetween(fakeTarget, engagedB, fakeT, engT) }] : []),
         ...(matchup.won ? [{ from: winT, fn: easeBetween(engagedB, { x: engagedB.x - 0.8, y: engagedB.y + 1 }, winT, winT + 0.4) }] : []),
       ]),
     )
@@ -948,9 +1052,9 @@ function resolvePass(ctx: Ctx): Outcome {
     ctx.motion.set(rr.rusher.uid, pursue(rs, rr.winT, 8, runSpeed(rr.rusher.ratings.speed), qbMotion, 0, 0.7))
   }
 
-  snapBall(ctx, center, qb, 0.3)
+  snapBall(ctx, center, qb, snapCatch)
   act(ctx, 0, 'snap', [center.uid, qb.uid], startOf(ctx, center.uid), 0.1)
-  if (isPA && fakeBack) act(ctx, 0.6, 'fake', [qb.uid, fakeBack.uid], qbMotion(0.6), 0.25)
+  if (isPA && fakeBack && fakeMesh) act(ctx, fakeT, 'fake', [qb.uid, fakeBack.uid], fakeMesh, 0.25)
   if (pressure) act(ctx, Math.max(0.5, pressure.arrival - 0.45), 'pressure', [pressure.rusher.uid, qb.uid], qbSpot, 0.3)
 
   // --- QB decision ---
@@ -1300,27 +1404,43 @@ function resolveRun(ctx: Ctx): Outcome {
       off.filter((u) => u.role === 'BACK')[0] ??
       qb)
 
-  // Choose the gap on the side where the front is lighter.
-  const front = def.filter((u) => u.role === 'FRONT' || u.role === 'BOX')
-  const weight = (side: -1 | 1) =>
-    front.filter((u) => Math.sign(startOf(ctx, u.uid).y - FIELD_CENTER_Y) === side).reduce((s, u) => s + u.ratings.power, 0)
-  const gapSide: -1 | 1 = isDraw ? (rng() < 0.5 ? -1 : 1) : weight(-1) <= weight(1) ? -1 : 1
-  const gapY = FIELD_CENTER_Y + gapSide * (isDraw ? 0.8 : 2.6)
-  const gapName = isDraw ? 'A' : 'B'
-
-  const handoffT = isDraw ? 0.95 : 0.55
+  // The quarterback and the back meet for the exchange. A wider split makes the handoff later.
+  // A draw has no partner: the quarterback runs from wherever he lined up.
   const qbStart = startOf(ctx, qb.uid)
   const carrierStart = startOf(ctx, carrier.uid)
+  const snapCatch = snapCatchTime(startOf(ctx, center.uid), qbStart)
+  const qbPace = meshPace(qb.ratings.speed)
+  const backPace = meshPace(carrier.ratings.speed)
   let mesh: Vec
-  if (isDraw) {
-    mesh = { x: qbStart.x - 1.4, y: qbStart.y }
-    ctx.motion.set(qb.uid, easeBetween(qbStart, mesh, 0.3, handoffT))
+  let handoffT: number
+  if (isDraw || carrier.uid === qb.uid) {
+    mesh = { x: qbStart.x - 1.2, y: qbStart.y }
+    handoffT = snapCatch + 0.55
+    ctx.motion.set(qb.uid, easeBetween(qbStart, mesh, snapCatch, handoffT))
   } else {
-    mesh = { x: qbStart.x - 0.4, y: qbStart.y + gapSide * 1.2 }
-    ctx.motion.set(carrier.uid, easeBetween(carrierStart, mesh, 0, handoffT))
-    const qbAfter: Vec = { x: qbStart.x - 1.6, y: qbStart.y - gapSide * 2 }
-    ctx.motion.set(qb.uid, sequence([{ from: 0, fn: easeBetween(qbStart, { x: qbStart.x - 0.3, y: qbStart.y + gapSide * 0.6 }, 0.25, handoffT) }, { from: handoffT, fn: easeBetween({ x: qbStart.x - 0.3, y: qbStart.y + gapSide * 0.6 }, qbAfter, handoffT, handoffT + 1) }]))
+    mesh = meetingPoint(qbStart, carrierStart, qbPace, backPace, snapCatch)
+    const qbLeg = dist(qbStart.x, qbStart.y, mesh.x, mesh.y) / qbPace
+    const backLeg = dist(carrierStart.x, carrierStart.y, mesh.x, mesh.y) / backPace
+    handoffT = Math.max(snapCatch + qbLeg, backLeg) + 0.1
+    ctx.motion.set(carrier.uid, easeBetween(carrierStart, mesh, 0, Math.max(0.05, backLeg)))
+    const away = mesh.y >= qbStart.y ? -1 : 1
+    const qbAfter = { x: mesh.x - 1.4, y: mesh.y + away * 1.2 }
+    ctx.motion.set(
+      qb.uid,
+      sequence([
+        { from: 0, fn: easeBetween(qbStart, mesh, snapCatch, Math.max(snapCatch + 0.05, snapCatch + qbLeg)) },
+        { from: handoffT, fn: easeBetween(mesh, qbAfter, handoffT, handoffT + 0.8) },
+      ]),
+    )
   }
+  // After they meet, the back bends a step toward the lighter side of wherever he is. A draw aims at the middle.
+  const front = def.filter((u) => u.role === 'FRONT' || u.role === 'BOX')
+  const weight = (side: -1 | 1) =>
+    front.filter((u) => Math.sign(startOf(ctx, u.uid).y - mesh.y) === side).reduce((s, u) => s + u.ratings.power, 0)
+  const gapSide: -1 | 1 = isDraw ? (rng() < 0.5 ? -1 : 1) : weight(-1) <= weight(1) ? -1 : 1
+  const gapY = isDraw ? FIELD_CENTER_Y + gapSide * 0.8 : clamp(mesh.y + gapSide * 2.6, 2, FIELD_WIDTH - 2)
+  const gapName = isDraw ? 'A' : 'B'
+  const sideName = gapSide < 0 ? 'left' : 'right'
 
   // Blocking assignments.
   const blockers = off.filter((u) => {
@@ -1379,7 +1499,10 @@ function resolveRun(ctx: Ctx): Outcome {
     const k = defAssignment(f.d, input.defenseCall).kind
     const upfield = isDraw && (k === 'blitz' || k === 'rush')
     if (!f.blocker) {
-      ctx.motion.set(f.d.uid, easeBetween(ds, { x: ds.x - (upfield ? 3 : 0.5), y: ds.y + (gapY - ds.y) * 0.3 }, 0, handoffT))
+      const aim = { x: ds.x - (upfield ? 3 : 0.5), y: ds.y + (gapY - ds.y) * 0.3 }
+      const pace = runSpeed(f.d.ratings.speed) * 0.75
+      const endT = Math.max(handoffT, dist(ds.x, ds.y, aim.x, aim.y) / pace)
+      ctx.motion.set(f.d.uid, easeBetween(ds, aim, 0, endT))
       continue
     }
     const bs = startOf(ctx, f.blocker.uid)
@@ -1438,11 +1561,19 @@ function resolveRun(ctx: Ctx): Outcome {
     const readT = handoffT + 0.35 + 0.9 * (1 - n(d.ratings.vision))
     if (k === 'man') {
       const side = ds.y > startOf(ctx, pick.uid).y ? 0.7 : -0.7
-      const align = easeBetween(ds, { x: rp.at(0.6).x - 0.6, y: rp.at(0.6).y + side }, 0, 0.6)
-      ctx.motion.set(d.uid, (t) => {
-        if (t < 0.6) return align(t)
+      const speed = runSpeed(d.ratings.speed)
+      const aim = (t: number) => {
         const p = rp.at(Math.min(t, readT))
         return { x: p.x - 0.6, y: p.y + side }
+      }
+      const { arrive, spot } = closeOn(ds, aim, speed)
+      const align = easeBetween(ds, spot, 0, arrive)
+      const joined = aim(arrive)
+      const hold = { x: spot.x - joined.x, y: spot.y - joined.y }
+      ctx.motion.set(d.uid, (t) => {
+        if (t < arrive) return align(t)
+        const p = aim(t)
+        return { x: p.x + hold.x, y: p.y + hold.y }
       })
     } else {
       ctx.motion.set(d.uid, easeBetween(ds, clampToField(ds.x + 7, ds.y + (FIELD_CENTER_Y - ds.y) * 0.1), 0.1, readT))
@@ -1489,12 +1620,15 @@ function resolveRun(ctx: Ctx): Outcome {
   // Anyone still free climbs toward the lane.
   for (const b of openBlockers) {
     const bs = startOf(ctx, b.uid)
-    ctx.motion.set(b.uid, easeBetween(bs, { x: los + 4, y: bs.y + (gapY - bs.y) * 0.3 }, 0.1, 1.4))
+    const aim = { x: los + 4, y: bs.y + (gapY - bs.y) * 0.3 }
+    const pace = runSpeed(b.ratings.speed) * 0.75
+    const endT = 0.1 + Math.max(1.3, dist(bs.x, bs.y, aim.x, aim.y) / pace)
+    ctx.motion.set(b.uid, easeBetween(bs, aim, 0.1, endT))
   }
 
-  snapBall(ctx, center, qb, 0.3)
+  snapBall(ctx, center, qb, snapCatch)
   act(ctx, 0, 'snap', [center.uid, qb.uid], startOf(ctx, center.uid), 0.1)
-  if (isDraw) act(ctx, 0.6, 'fake', [qb.uid], mesh, 0.25)
+  if (isDraw || carrier.uid === qb.uid) act(ctx, snapCatch + 0.25, 'fake', [qb.uid], mesh, 0.25)
   else {
     ctx.ball.push({ t: handoffT, x: mesh.x, y: mesh.y, z: 1.2, holder: carrier.uid })
     act(ctx, handoffT, 'handoff', [qb.uid, carrier.uid], mesh, 0.2)
@@ -1512,7 +1646,7 @@ function resolveRun(ctx: Ctx): Outcome {
     chasers.push({ u: d, pos: posOf(ctx, d.uid, eligibleT), eligibleT })
   }
 
-  const lead: Vec[] = [{ x: los - 0.4, y: gapY }]
+  const lead: Vec[] = [{ x: Math.max(mesh.x + 0.6, los - 0.4), y: gapY }]
   // Every sealed defender in the gap widens the hole the carrier runs through.
   const hole = Math.min(0.1, 0.05 * fits.filter((f) => f.inGap && f.blocker && !f.defWon).length)
   const res = runCarrier(ctx, carrier, mesh, handoffT, lead, chasers, oMods.runBias * 0.4 + (isDraw ? 0.03 : 0) + hole)
@@ -1532,8 +1666,8 @@ function resolveRun(ctx: Ctx): Outcome {
   let why: string
   if (isDraw && blitzed && gained) why = `The ${input.defenseCall.name} ran right past ${label(qb)} on the draw`
   else if (keyLoss && res.end.x - los <= 1) why = `${label(keyLoss.d)} ${keyLoss.blocker ? `shed ${shortName(keyLoss.blocker)}` : 'came in unblocked'} and stuffed ${shortName(carrier)} in the ${gapName} gap`
-  else if (keyBlock) why = `${shortName(keyBlock.blocker!)} sealed ${shortName(keyBlock.d)}; ${label(carrier)} hit the ${gapSide < 0 ? 'left' : 'right'} ${gapName} gap`
-  else why = `${label(carrier)} hit the ${gapSide < 0 ? 'left' : 'right'} ${gapName} gap`
+  else if (keyBlock) why = `${shortName(keyBlock.blocker!)} sealed ${shortName(keyBlock.d)}; ${label(carrier)} hit the ${sideName} ${gapName} gap`
+  else why = `${label(carrier)} hit the ${sideName} ${gapName} gap`
 
   return finishCarry(ctx, carrier, res, handoffT, def, off.filter((u) => u.uid !== carrier.uid), why, 'run', credit)
 }

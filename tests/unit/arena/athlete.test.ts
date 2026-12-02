@@ -46,6 +46,22 @@ describe('per-position builds', () => {
     expect(walkOnLook('u1', 'OL')).toEqual(walkOnLook('u1', 'OL'))
     expect(lookForAthlete(null, 'wo_1', 'OL').build).toBe('lineman')
   })
+
+  it('a roster face matches that position portrait', () => {
+    const qb = ATHLETE_LOOKS.qb_mason!
+    const eli = ATHLETE_LOOKS.qb_eli!
+    expect(eli).toEqual(qb)
+    expect(qb).toMatchObject({ number: 12, facial: 0, visor: false, eyeBlack: false })
+    expect(ATHLETE_LOOKS.rb_june).toMatchObject({ number: 28, expression: 2, eyeBlack: 'bar', facial: 0 })
+    expect(ATHLETE_LOOKS.wr_zeke).toMatchObject({ number: 11, visor: true })
+    expect(ATHLETE_LOOKS.te_brock).toMatchObject({ number: 88, facial: 2 })
+    expect(ATHLETE_LOOKS.ol_gus).toMatchObject({ number: 71, hair: '#e0a84a', facial: 2, eyeBlack: 'bar' })
+    expect(ATHLETE_LOOKS.dl_atlas).toMatchObject({ number: 99, expression: 1, facial: 0 })
+    expect(ATHLETE_LOOKS.lb_rook).toMatchObject({ number: 54, mustache: true, facial: 0 })
+    expect(ATHLETE_LOOKS.cb_jett).toMatchObject({ number: 24, eyeBlack: 'wing' })
+    expect(ATHLETE_LOOKS.s_dash).toMatchObject({ number: 21, facial: 0, visor: false })
+    expect(ATHLETE_LOOKS.k_banks).toMatchObject({ number: 3, freckles: true, hair: '#b85a32' })
+  })
 })
 
 describe('animator state machine', () => {

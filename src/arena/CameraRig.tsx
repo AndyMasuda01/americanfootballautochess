@@ -1,9 +1,11 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
+import { FIELD_CENTER_Y, GOAL_POST } from '../sim/field.ts'
+import { fieldToWorld } from './coords.ts'
 import type { FxBus } from './fxBus.ts'
 
-export type CameraMode = 'prep' | 'broadcast' | 'follow' | 'punch' | 'orbit' | 'replay' | 'qb' | 'summary'
+export type CameraMode = 'prep' | 'broadcast' | 'follow' | 'punch' | 'orbit' | 'replay' | 'goal' | 'qb' | 'summary'
 
 /** Mutable camera intent written by the director every frame (no React re-render). */
 export type CameraIntent = { mode: CameraMode; focus: THREE.Vector3; time: number; side: 1 | -1 }
@@ -53,6 +55,26 @@ function shot(intent: CameraIntent, aspect: number): { pos: THREE.Vector3; look:
       desiredPos.set(f.x + 7, 3.2, f.z + 10 * intent.side)
       desiredLook.set(f.x - 1, 1.3, f.z)
       return { pos: desiredPos, look: desiredLook, fov: 34, stiffness: 4 }
+    case 'goal': {
+      const g = goalFraming(intent.side)
+      desiredPos.set(g.pos[0], g.pos[1], g.pos[2])
+      desiredLook.set(g.look[0], g.look[1], g.look[2])
+      return { pos: desiredPos, look: desiredLook, fov: g.fov, stiffness: 4 }
+    }
+  }
+}
+
+function cutsIn(mode: CameraMode): boolean {
+  return mode === 'replay' || mode === 'goal'
+}
+
+/** Made-kick replay: behind the far uprights, just above the bar, looking through the opening. */
+export function goalFraming(side: 1 | -1): { pos: [number, number, number]; look: [number, number, number]; fov: number } {
+  const [px, pz] = fieldToWorld(GOAL_POST.x, FIELD_CENTER_Y)
+  return {
+    pos: [px + 14, GOAL_POST.crossbar + 1.6, pz + 5.5 * side],
+    look: [px, GOAL_POST.crossbar, pz],
+    fov: 48,
   }
 }
 
@@ -69,7 +91,7 @@ export function CameraRig({ intent, bus }: { intent: React.MutableRefObject<Came
     const dt = Math.min(rawDt, 0.05)
     const cam = camera as THREE.PerspectiveCamera
     const s = shot(intent.current, size.width / Math.max(1, size.height))
-    const cut = intent.current.mode !== lastMode.current && (intent.current.mode === 'replay' || lastMode.current === 'replay')
+    const cut = intent.current.mode !== lastMode.current && (cutsIn(intent.current.mode) || cutsIn(lastMode.current))
     lastMode.current = intent.current.mode
     if (!initialized.current || cut) {
       cam.position.copy(s.pos)

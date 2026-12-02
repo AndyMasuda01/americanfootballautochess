@@ -4,14 +4,13 @@
  */
 
 export type CrowdBed = 'calm' | 'roar'
-export type CrowdReaction = 'cheer' | 'aww' | 'boo'
+export type CrowdReaction = 'cheer' | 'aww'
 
 const BEDS: Record<CrowdBed, string> = { calm: 'bed-calm', roar: 'bed-roar' }
 export const REACTIONS: Record<CrowdReaction, string[]> = {
   cheer: ['cheer-1', 'cheer-2', 'cheer-3'],
-  /** A short, deflated "awww" (missed passes and kicks). */
-  aww: ['aww'],
-  boo: ['boo'],
+  /** A crowd groan for missed passes and kicks. */
+  aww: ['aww', 'aww-2'],
 }
 
 export const CROWD_CLIPS: string[] = [...Object.values(BEDS), ...Object.values(REACTIONS).flat()]

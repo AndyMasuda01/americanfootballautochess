@@ -78,7 +78,7 @@ const EYE_Y = 266
 
 /** The athlete's face, painted around the head sphere inside the helmet opening. */
 export function faceTexture(look: AthleteLook, walkOn: boolean): THREE.CanvasTexture {
-  const key = `${look.skin}|${look.hair}|${look.eyeBlack}|${look.facial}|${look.expression}|${walkOn}`
+  const key = `${look.skin}|${look.hair}|${look.eyeBlack}|${look.facial}|${look.expression}|${look.mustache}|${look.freckles}|${walkOn}`
   let t = faceCache.get(key)
   if (!t) {
     t = canvasTexture(FACE_W, FACE_H, (ctx) => {
@@ -112,7 +112,17 @@ export function faceTexture(look: AthleteLook, walkOn: boolean): THREE.CanvasTex
       }
       if (look.eyeBlack && !walkOn) {
         ctx.fillStyle = '#151018'
-        for (const s of [-1, 1]) ctx.fillRect(FX + s * 42 - 18, EYE_Y + 25, 36, 8)
+        for (const s of [-1, 1]) {
+          if (look.eyeBlack === 'wing') {
+            ctx.beginPath()
+            ctx.moveTo(FX + s * 28, EYE_Y + 16)
+            ctx.quadraticCurveTo(FX + s * 58, EYE_Y + 6, FX + s * 82, EYE_Y - 10)
+            ctx.quadraticCurveTo(FX + s * 52, EYE_Y + 22, FX + s * 28, EYE_Y + 26)
+            ctx.fill()
+          } else {
+            ctx.fillRect(FX + s * 42 - 18, EYE_Y + 25, 36, 8)
+          }
+        }
       }
       // Eyes: solid chibi ovals with a lash line and two catchlights.
       for (const s of [-1, 1]) {
@@ -153,6 +163,28 @@ export function faceTexture(look: AthleteLook, walkOn: boolean): THREE.CanvasTex
       ctx.beginPath()
       ctx.arc(FX, 296, 7, 0.15 * Math.PI, 0.85 * Math.PI)
       ctx.stroke()
+      if (look.freckles && !walkOn) {
+        ctx.fillStyle = 'rgba(150, 72, 36, 0.55)'
+        for (const [dx, dy] of [
+          [-22, 6],
+          [-14, 14],
+          [-30, 16],
+          [20, 8],
+          [28, 16],
+          [10, 18],
+          [0, 10],
+        ]) {
+          ctx.beginPath()
+          ctx.arc(FX + dx, 300 + dy, 1.7, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+      if (look.mustache && !walkOn) {
+        ctx.fillStyle = look.hair
+        ctx.beginPath()
+        ctx.ellipse(FX, mouthY - 18, 24, 8, 0, 0, Math.PI * 2)
+        ctx.fill()
+      }
       // Mouth.
       const lip = look.facial === 2 ? '#3a1a14' : '#5a2620'
       if (look.expression === 1) {

@@ -444,9 +444,15 @@ export function CombatDirector(props: DirectorProps) {
       cam.mode = 'broadcast'
       cam.focus.lerp(new THREE.Vector3(lx, 0, 0), Math.min(1, dt * 3))
     } else if (seg.name === 'replay') {
-      cam.mode = 'replay'
       cam.side = (play.startState.playNumber % 2 === 0 ? 1 : -1) as 1 | -1
-      cam.focus.lerp(bp, Math.min(1, dt * 6))
+      if (play.fgMade) {
+        cam.mode = 'goal'
+        const [px, pz] = fieldToWorld(GOAL_POST.x, FIELD_CENTER_Y)
+        cam.focus.set(px, GOAL_POST.crossbar, pz)
+      } else {
+        cam.mode = 'replay'
+        cam.focus.lerp(bp, Math.min(1, dt * 6))
+      }
     } else if (seg.name === 'celebrate' && scoredBy) {
       cam.mode = 'orbit'
       const scorer = tdAction ? actors.current.get(tdAction.actors[0]!) : undefined

@@ -19,7 +19,6 @@ export type SoundId =
   | 'click'
   | 'hike'
   | 'kick'
-  | 'boo'
   | 'offer'
   | 'passive'
   | 'countdown'
@@ -50,7 +49,7 @@ function prepareCrowd(c: AudioContext): void {
       })
       .catch(() => {})
   }
-  for (const kind of ['cheer', 'aww', 'boo'] as const) {
+  for (const kind of ['cheer', 'aww'] as const) {
     loadCrowdReactions(c, kind)
       .then((bufs) => (reactions[kind] = bufs))
       .catch(() => {})
@@ -186,16 +185,13 @@ export function playSound(id: SoundId, intensity = 1): void {
       break
     case 'cheer':
       if (intensity > 1) {
-        // Scores and takeaways: the whole stadium erupts, with nearby fans yelling over it a beat later.
+        // Scores and takeaways: the stadium eruption, then a second swell from the same crowd.
         crowdReaction(c, 'cheer', 0.75, 0, 0)
         crowdReaction(c, 'cheer', 0.4 * intensity, 0.25, 1 + Math.floor(Math.random() * 2))
       } else crowdReaction(c, 'cheer', 0.6 * intensity)
       break
     case 'aww':
       crowdReaction(c, 'aww', 0.6)
-      break
-    case 'boo':
-      crowdReaction(c, 'boo', 0.5)
       break
     case 'horn':
       tone(c, 233, 1.1, 'sawtooth', 0.18)

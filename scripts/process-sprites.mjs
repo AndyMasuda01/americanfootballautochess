@@ -3,7 +3,7 @@
 // consumed by src/data/art.ts.
 //
 //   node scripts/process-sprites.mjs
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
 
@@ -21,6 +21,132 @@ const KEY_HARD = 70
 const KEY_SOFT = 60
 /** Face crop as fractions of the source square (all art is a centered three-quarter bust). */
 const FACE_BOX = { cx: 0.405, cy: 0.4, r: 0.165 }
+/** Helmet crown stripe, matching the shop rarity colors in src/data/athletes.ts. */
+const TIER_STRIPE = {
+  1: [0x9a, 0xa3, 0xad],
+  2: [0x3f, 0xbf, 0x5f],
+  3: [0x3d, 0x8b, 0xff],
+  4: [0xb4, 0x5c, 0xff],
+  5: [0xff, 0xb8, 0x30],
+}
+
+function sat(r, g, b) {
+  const mx = Math.max(r, g, b)
+  const mn = Math.min(r, g, b)
+  return mx === 0 ? 0 : (mx - mn) / mx
+}
+
+function luma(r, g, b) {
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function hue(r, g, b) {
+  const rr = r / 255
+  const gg = g / 255
+  const bb = b / 255
+  const mx = Math.max(rr, gg, bb)
+  const mn = Math.min(rr, gg, bb)
+  const d = mx - mn
+  if (d < 1e-6) return 0
+  let h
+  if (mx === rr) h = ((gg - bb) / d) % 6
+  else if (mx === gg) h = (bb - rr) / d + 2
+  else h = (rr - gg) / d + 4
+  return (h * 60 + 360) % 360
+}
+
+function hueDist(a, b) {
+  const d = Math.abs(a - b) % 360
+  return Math.min(d, 360 - d)
+}
+
+function isBackdrop(r, g, b) {
+  return r > 190 && b > 90 && g < 90 && r - g > 80 && b - g > 40
+}
+
+function isWhiteShell(r, g, b) {
+  return r > 228 && g > 220 && b > 210 && sat(r, g, b) < 0.16
+}
+
+/**
+ * Recolors the helmet's center stripe to the rarity color, keeping its shading.
+ * The band sits on the crown, left of center on these three-quarter busts, and
+ * stops above the facemask so the jersey number and shoulder stripes stay put.
+ */
+export function recolorCrownStripe(data, w, h, channels, rgb) {
+  const y0 = Math.round(h * 0.05)
+  const y1 = Math.round(h * 0.17)
+  const x0 = Math.round(w * 0.33)
+  const x1 = Math.round(w * 0.45)
+  let sr = 0
+  let sg = 0
+  let sb = 0
+  let n = 0
+  const seeds = []
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * w + x) * channels
+      const r = data[i]
+      const g = data[i + 1]
+      const b = data[i + 2]
+      if (isBackdrop(r, g, b) || isWhiteShell(r, g, b) || luma(r, g, b) < 22) continue
+      sr += r
+      sg += g
+      sb += b
+      n++
+      seeds.push(x, y)
+    }
+  }
+  if (!n) return 0
+  const seedHue = hue(sr / n, sg / n, sb / n)
+  const seedSat = sat(sr / n, sg / n, sb / n)
+  const seedL = luma(sr / n, sg / n, sb / n)
+  const grayStripe = seedSat < 0.22
+  const yMax = Math.round(h * 0.22)
+  const xMin = Math.round(w * 0.28)
+  const xMax = Math.round(w * 0.5)
+  const seen = new Uint8Array(w * h)
+  const stack = seeds
+  let count = 0
+  while (stack.length) {
+    const y = stack.pop()
+    const x = stack.pop()
+    if (x < xMin || x >= xMax || y < 0 || y >= yMax) continue
+    const p = y * w + x
+    if (seen[p]) continue
+    seen[p] = 1
+    const i = p * channels
+    const r = data[i]
+    const g = data[i + 1]
+    const b = data[i + 2]
+    if (isBackdrop(r, g, b) || isWhiteShell(r, g, b) || luma(r, g, b) < 22) continue
+    if (grayStripe) {
+      if (sat(r, g, b) > 0.28 || luma(r, g, b) > 215) continue
+    } else if (sat(r, g, b) < 0.2 || hueDist(hue(r, g, b), seedHue) > 26) {
+      continue
+    }
+    const rel = luma(r, g, b) / Math.max(40, seedL)
+    const shade = (c) => {
+      if (rel >= 1) return Math.min(255, Math.round(c + (255 - c) * Math.min(1, (rel - 1) * 0.9)))
+      return Math.round(c * Math.max(0.35, rel))
+    }
+    data[i] = shade(rgb[0])
+    data[i + 1] = shade(rgb[1])
+    data[i + 2] = shade(rgb[2])
+    count++
+    stack.push(x + 1, y, x - 1, y, x, y + 1, x, y - 1)
+  }
+  return count
+}
+
+async function athleteCosts() {
+  const src = await readFile(path.join(ROOT, 'src/data/athletes.ts'), 'utf8')
+  const costs = {}
+  for (const m of src.matchAll(/athlete\('([a-z0-9_]+)', '[^']*', '[A-Z]+', \[[^\]]*\], (\d),/g)) {
+    costs[m[1]] = Number(m[2])
+  }
+  return costs
+}
 
 function sampleBackground(data, w, h) {
   const pts = []
@@ -53,8 +179,10 @@ export function keyMagenta(data, w, h) {
   return data
 }
 
-async function keyed(file) {
+async function keyed(file, tier) {
   const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const stripe = TIER_STRIPE[tier]
+  if (stripe) recolorCrownStripe(data, info.width, info.height, 4, stripe)
   keyMagenta(data, info.width, info.height)
   return { data, info }
 }
@@ -90,11 +218,12 @@ async function main() {
   await mkdir(OUT_PORTRAIT, { recursive: true })
   await mkdir(OUT_FACE, { recursive: true })
   const files = (await readdir(SRC)).filter((f) => /\.(jpe?g|png)$/i.test(f)).sort()
+  const costs = await athleteCosts()
   const manifest = { version: 1, portraits: {}, faces: {} }
   for (const f of files) {
     const id = f.replace(/\.[^.]+$/, '')
     const src = path.join(SRC, f)
-    await portrait(await keyed(src), path.join(OUT_PORTRAIT, `${id}.webp`))
+    await portrait(await keyed(src, costs[id]), path.join(OUT_PORTRAIT, `${id}.webp`))
     await face(src, path.join(OUT_FACE, `${id}.webp`))
     manifest.portraits[id] = `/art/portraits/${id}.webp`
     manifest.faces[id] = `/art/faces/${id}.webp`
