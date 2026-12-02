@@ -76,7 +76,7 @@ function audio(): AudioContext | null {
 export function applyVolume(): void {
   if (!master || !ctx) return
   const s = getSettings()
-  master.gain.setTargetAtTime(s.muted ? 0 : s.volume * 0.8, ctx.currentTime, 0.05)
+  master.gain.setTargetAtTime(s.muted ? 0 : s.volume * 0.6, ctx.currentTime, 0.05)
 }
 
 function noise(c: AudioContext): AudioBuffer {

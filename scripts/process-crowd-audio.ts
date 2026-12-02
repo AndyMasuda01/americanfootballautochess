@@ -18,7 +18,6 @@ type Source = { id: number; user: number; title: string; author: string }
 /** All CC0 1.0 (public domain); checked on each sound's Freesound page. */
 const SOURCES: Record<string, Source> = {
   college: { id: 328623, user: 5649321, title: 'College Football Game.wav', author: 'timmyg62' },
-  viking: { id: 206003, user: 878508, title: 'Norwegian football match/soccer game ambience.WAV', author: 'habbis92' },
   letdown: { id: 763884, user: 11744683, title: 'CRWDReac_Excitement Build Up, Let Down, Some Words_ShaneVincent_GSC24_XY-AKG214-96k.wav', author: 'ShangusBurger' },
   oh: { id: 619007, user: 781461, title: 'crowd oh disappointed', author: 'mrrap4food' },
   awww: { id: 752706, user: 9250976, title: 'Voice_Crowd_Small_Expression_Awww_Stereo', author: 'Nox_Sound' },
@@ -62,7 +61,8 @@ type Clip = {
 
 /** Keep in sync with CROWD_CLIPS in src/audio/crowd.ts. Beds carry a 2 s tail that the runtime folds into a seamless loop. */
 const CLIPS: Record<string, Clip> = {
-  'bed-calm': { src: 'viking', start: 40, dur: 34, fadeIn: 0, fadeOut: 0, lufs: -24 },
+  /** The roar, turned down, so the quiet bed is the same football crowd. */
+  'bed-calm': { src: 'college', start: 51.5, dur: 17.5, fadeIn: 0, fadeOut: 0, lufs: -28 },
   'bed-roar': { src: 'college', start: 51.5, dur: 17.5, fadeIn: 0, fadeOut: 0, lufs: -20 },
   'cheer-1': { src: 'college', start: 39.3, dur: 9.5, fadeIn: 0.15, fadeOut: 3, lufs: -16 },
   'cheer-2': { src: 'college', start: 5.8, dur: 9, fadeIn: 0.2, fadeOut: 2.5, lufs: -16 },
