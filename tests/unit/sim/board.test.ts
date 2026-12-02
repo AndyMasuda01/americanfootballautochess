@@ -319,7 +319,7 @@ describe('economy and leveling', () => {
 
   it('base income steps up every quarter so two boards stay affordable', () => {
     expect([1, 4, 5, 8, 9, 12, 13, 20].map(baseIncome)).toEqual([5, 5, 6, 6, 7, 7, 8, 8])
-    expect(RULES.startingGold).toBe(6)
+    expect(RULES.startingGold).toBe(8)
     expect(nextStreak(2, 'win')).toBe(3)
     expect(nextStreak(2, 'loss')).toBe(-1)
     expect(nextStreak(-2, 'tie')).toBe(0)

@@ -313,11 +313,15 @@ describe('play resolver', () => {
         if (!res.fgMade && landedOff - ballR <= GOAL_POST.halfWidth) problems.push(`miss lands inside from ${fieldPosition}`)
         if (res.fgMade) {
           const last = res.ball.at(-1)!
-          if (last.x > GOAL_POST.x + 0.05) problems.push(`make follows the ball past the posts from ${fieldPosition}`)
-          if (res.duration > last.t + 0.05) problems.push(`make stays live after it is through from ${fieldPosition}`)
-          const names = buildTimeline(res, { firstPlay: false, replays: true, reducedMotion: false }).segments.map((s) => s.name)
+          const fg = res.actions.find((a) => a.kind === 'fg')
+          if (last.x < GOAL_POST.x + 1) problems.push(`make cuts before the ball is through the posts from ${fieldPosition}`)
+          if (!fg || last.t < fg.t + 0.15) problems.push(`make does not show the ball going through from ${fieldPosition}`)
+          if (res.duration > last.t + 0.05) problems.push(`make stays live after the ball has gone through from ${fieldPosition}`)
+          const tl = buildTimeline(res, { firstPlay: false, replays: true, reducedMotion: false })
+          const names = tl.segments.map((s) => s.name)
           if (names.includes('whistle') || names.includes('celebrate')) problems.push(`make lingers before the replay from ${fieldPosition}`)
           if (names.at(-1) !== 'replay') problems.push(`make does not cut to the replay from ${fieldPosition}`)
+          if (tl.replay && fg && tl.replay.to < fg.t + 0.15) problems.push(`replay cuts before the ball is through from ${fieldPosition}`)
         }
       }
     }

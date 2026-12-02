@@ -1868,23 +1868,13 @@ function resolveFieldGoal(ctx: Ctx): Outcome {
   const minPeak = quad > 1e-4 ? Math.max(0, (clear - base) / quad) : clear
   const peak = Math.max(9 + distance * 0.12, minPeak)
   ctx.ball.push({ t: 0.45, x: holderSpot.x, y: holderSpot.y, z: 0.3, holder: null })
-  const flight = ballFlight(holderSpot, end, kickT, kickT + flightT, peak, z0, z1, 24)
-  // A make is over once it splits the uprights. The rest of the flight is out the back of the end zone.
+  ctx.ball.push(...ballFlight(holderSpot, end, kickT, kickT + flightT, peak, z0, z1, 24))
+  // Call it good as it splits the posts, then let the ball travel through before the cut.
   const throughT = round3(kickT + flightT * fPost)
-  const throughZ = z0 + (z1 - z0) * fPost + 4 * peak * fPost * (1 - fPost)
-  const throughY = holderSpot.y + (end.y - holderSpot.y) * fPost
-  if (made) {
-    ctx.ball.push(...flight.filter((k) => k.t < throughT - 0.02), {
-      t: throughT,
-      x: GOAL_POST.x,
-      y: round3(throughY),
-      z: round3(throughZ),
-      holder: null,
-    })
-  } else ctx.ball.push(...flight)
+  const landT = round3(kickT + flightT)
   act(ctx, 0, 'snap', [center.uid], c, 0.1)
   act(ctx, kickT, 'kick', [kickerUnit.uid], holderSpot, 0.35)
-  act(ctx, made ? throughT : kickT + flightT, made ? 'fg' : 'fg_miss', [kickerUnit.uid], made ? { x: GOAL_POST.x, y: throughY } : end, made ? 0.75 : 0.5)
+  act(ctx, made ? throughT : landT, made ? 'fg' : 'fg_miss', [kickerUnit.uid], made ? { x: GOAL_POST.x, y: FIELD_CENTER_Y + endOffset * fPost } : end, made ? 0.75 : 0.5)
   return {
     yards: 0,
     touchdown: false,
@@ -1898,7 +1888,7 @@ function resolveFieldGoal(ctx: Ctx): Outcome {
     climax: 'fg',
     why: made ? `${kicker.name} drilled it from ${distance} yards` : `${kicker.name}'s ${distance}-yarder sailed wide`,
     starIds: [kickerUnit.uid],
-    endT: made ? throughT : kickT + flightT + 0.2,
+    endT: made ? landT : landT + 0.2,
   }
 }
 
@@ -1917,7 +1907,7 @@ export function resolvePlay(input: PlayInput): PlayResolution {
   else outcome = resolvePass(ctx)
 
   const whistleT = outcome.endT + 0.25
-  // A made kick ends as it clears the uprights, so the broadcast does not follow the ball out of bounds.
+  // A made kick ends once the ball has gone through. It does not stay live for the bounce afterward.
   const duration = round3(outcome.fgMade ? outcome.endT : outcome.endT + 0.9)
   // A downfield block that would only start after the tackle never happens.
   ctx.actions = ctx.actions.filter((a) => a.kind !== 'engage' || a.t < outcome.endT)

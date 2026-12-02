@@ -36,7 +36,7 @@ export const RULES = {
     ] as [number, number][],
   },
   interestCap: 5,
-  startingGold: 6,
+  startingGold: 8,
   sellRefundRatio: 1,
   xp: {
     passivePerRound: 2,
