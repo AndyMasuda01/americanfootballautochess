@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { humanCoach, initHumanMatch, liveRoundScore, PASSIVE_PICK_MS, seriesPointsThrough, type MatchControllerState } from '../../../src/app/matchController.ts'
 import { matchReducer, type MatchAction } from '../../../src/app/matchReducer.ts'
 import { clearSave, loadMatch, saveMatch, type SaveStore } from '../../../src/app/save.ts'
+import { ATHLETE_BY_ID } from '../../../src/data/athletes.ts'
 import { PASSIVE_BY_ID, type PassiveCategory } from '../../../src/data/passives.ts'
 import { RULES } from '../../../src/data/rules.fixture.ts'
 import { benchOf } from '../../../src/sim/formation.ts'
@@ -45,6 +46,7 @@ describe('buy / sell regression', () => {
     expect(benchOf(human.board).map((b) => b.definitionId)).toContain(offer.athleteDefinitionId)
     expect(s1.match.pool[offer.athleteDefinitionId]).toBe(poolBefore - 1)
     expect(s1.shop.offers.find((o) => o?.offerId === offer.offerId)).toBeUndefined()
+    expect(s1.message).toBe(`Signed ${ATHLETE_BY_ID[offer.athleteDefinitionId]!.displayName}.`)
   })
 
   it('a later action does not overwrite the purchase (state stays together)', () => {

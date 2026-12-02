@@ -105,7 +105,19 @@ function useHpHit(hp: number): number | null {
   return loss
 }
 
-function PlayerRow({ coach, state, humanOpp, scouting }: { coach: MatchControllerState['match']['coaches'][number]; state: MatchControllerState; humanOpp: string | null; scouting: string | null }) {
+function PlayerRow({
+  coach,
+  state,
+  humanOpp,
+  scouting,
+  lockScout,
+}: {
+  coach: MatchControllerState['match']['coaches'][number]
+  state: MatchControllerState
+  humanOpp: string | null
+  scouting: string | null
+  lockScout: boolean
+}) {
   const loss = useHpHit(coach.hp)
   const me = coach.id === state.humanId
   const cls = ['player', me && 'is-me', coach.id === humanOpp && 'is-opp', scouting === coach.id && 'is-scouting', coach.eliminated && 'is-out', loss && 'is-hit'].filter(Boolean).join(' ')
@@ -114,7 +126,7 @@ function PlayerRow({ coach, state, humanOpp, scouting }: { coach: MatchControlle
       className={cls}
       data-testid={`player-${coach.id}`}
       aria-disabled={state.phase !== 'prep'}
-      onClick={() => state.phase === 'prep' && setUi({ scoutingId: me || scouting === coach.id ? null : coach.id })}
+      onClick={() => state.phase === 'prep' && !lockScout && setUi({ scoutingId: me || scouting === coach.id ? null : coach.id })}
     >
       <span className="player__avatar" style={teamStyle(teamFor(coach.id, state.humanId, state.match.matchSeed))}>
         {coach.displayName.replace(/^Coach\s+/, '').slice(0, 2).toUpperCase()}
@@ -145,7 +157,7 @@ function PlayerRow({ coach, state, humanOpp, scouting }: { coach: MatchControlle
   )
 }
 
-export function PlayerList({ state, opponentId, hidden = false }: { state: MatchControllerState; opponentId: string | null; hidden?: boolean }) {
+export function PlayerList({ state, opponentId, hidden = false, lockScout = false }: { state: MatchControllerState; opponentId: string | null; hidden?: boolean; lockScout?: boolean }) {
   const scouting = useUi((s) => s.scoutingId)
   const coaches = [...state.match.coaches].sort((a, b) => Number(a.eliminated) - Number(b.eliminated) || b.hp - a.hp)
   const pairedWith = (id: string) => {
@@ -158,10 +170,10 @@ export function PlayerList({ state, opponentId, hidden = false }: { state: Match
     <div className={`players panel${hidden ? ' is-hidden' : ''}`} data-testid="player-list" aria-hidden={hidden}>
       <div className="players__title">
         <span>Lobby</span>
-        <span>{state.phase === 'prep' ? 'click to scout' : ''}</span>
+        <span>{state.phase === 'prep' && !lockScout ? 'click to scout' : ''}</span>
       </div>
       {coaches.map((c) => (
-        <PlayerRow key={c.id} coach={c} state={state} humanOpp={humanOpp} scouting={scouting} />
+        <PlayerRow key={c.id} coach={c} state={state} humanOpp={humanOpp} scouting={scouting} lockScout={lockScout} />
       ))}
     </div>
   )
@@ -212,9 +224,16 @@ export function Synergies({ coach, side }: { coach: CoachState; side: Side }) {
 
 const SPEEDS: PlaybackSpeed[] = [1, 2, 4]
 
-type CombatHudProps = { info: CombatInfo | null; score: { you: number; opp: number } | null; yourTeam: Team; opponentTeam: Team | null; dispatch: (a: MatchAction) => void }
+type CombatHudProps = {
+  info: CombatInfo | null
+  score: { you: number; opp: number } | null
+  yourTeam: Team
+  opponentTeam: Team | null
+  dispatch: (a: MatchAction) => void
+  canSkip?: boolean
+}
 
-export function CombatHud({ info, score, yourTeam, opponentTeam, dispatch }: CombatHudProps) {
+export function CombatHud({ info, score, yourTeam, opponentTeam, dispatch, canSkip = true }: CombatHudProps) {
   const settings = useSettings()
   if (!info || !score || !opponentTeam) return null
   const humanOff = info.step === 'human-offense'
@@ -266,7 +285,7 @@ export function CombatHud({ info, score, yourTeam, opponentTeam, dispatch }: Com
             {s}x
           </button>
         ))}
-        <button className="btn btn--small btn--ghost" data-testid="skip-combat" onClick={() => dispatch({ type: 'skipCombat' })}>
+        <button className="btn btn--small btn--ghost" data-testid="skip-combat" disabled={!canSkip} onClick={() => canSkip && dispatch({ type: 'skipCombat' })}>
           Skip ⏭
         </button>
       </div>

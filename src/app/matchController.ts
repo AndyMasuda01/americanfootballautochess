@@ -16,6 +16,7 @@ import {
 } from '../sim/match.ts'
 import type { MergeEvent } from '../sim/merge.ts'
 import { buyOffer, initShop, refreshShopForRound, rerollShop, roundIncome, sellInstance, toggleOfferLock as toggleOfferLockOp, toggleShopLock, type IncomeBreakdown } from '../sim/shop.ts'
+import { tutorialShop } from '../tutorial/script.ts'
 import type { CoachState, Hex, MatchState, MatchupResult, Pairing, SchemeTag, SeriesResult, ShopState, Side } from '../sim/types.ts'
 
 export type TestFlags = {
@@ -200,6 +201,12 @@ export function initHumanMatch(seed = 42, flags: TestFlags = getTestFlags(), now
   return beginRound(state, now, true)
 }
 
+/** One scripted practice round: fixed shop, no Kickoff offer, no prep clock. */
+export function tutorialMatch(now = Date.now()): MatchControllerState {
+  const state = initHumanMatch(1, { coaches: 2 }, now)
+  return { ...state, shop: tutorialShop(), passiveOffer: null, prepEndsAt: null, message: '' }
+}
+
 /** Round start: income + XP (from round 2), pairings, a fresh (or locked) shop, passive offerings, then the AI preps. */
 export function beginRound(state: MatchControllerState, now: number, first = false): MatchControllerState {
   const before = state.match.coaches.find((c) => c.id === state.humanId)
@@ -258,13 +265,13 @@ export function buyFromShop(state: MatchControllerState, offerId: string): Match
   if (state.phase !== 'prep') return state
   const res = buyOffer(humanCoach(state), state.shop, state.match.pool, offerId)
   if (res.error) return { ...state, message: buyErrorText(res.error) }
-  const def = res.instance.definitionId
+  const name = ATHLETE_BY_ID[res.instance.definitionId]?.displayName ?? 'Athlete'
   const mergeText = res.merges.length ? ` ${res.merges.map((m) => `${'★'.repeat(m.stars)} upgrade!`).join(' ')}` : ''
   return {
     ...withHuman(state, res.coach, res.pool),
     shop: res.shop,
     roundMerges: [...state.roundMerges, ...res.merges],
-    message: `Signed ${def.split('_').slice(1).join(' ')}.${mergeText}`,
+    message: `Signed ${name}.${mergeText}`,
   }
 }
 

@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import type { TeamColors } from '../data/athleteLooks.ts'
 import { RULES } from '../data/rules.fixture.ts'
 import { benchLayout, instanceAt } from '../sim/formation.ts'
-import { allHexes, fitLabel, hexesForRole, ROLE_LABELS, roleFit, roleForHex } from '../sim/hex.ts'
+import { allHexes, fitLabel, hexesForRole, hexKey, ROLE_LABELS, roleFit, roleForHex } from '../sim/hex.ts'
 import { boardCap, passiveTotals } from '../sim/passives.ts'
 import { buildLineup } from '../sim/lineup.ts'
 import { teamModsFor } from '../sim/schemes.ts'
@@ -13,7 +13,7 @@ import { ATHLETE_BY_ID } from '../data/athletes.ts'
 import { optionsForInstance } from './athlete/actorFactory.ts'
 import { AthleteActor } from './athlete/AthleteActor.ts'
 import { benchSlotToWorld, HEX_RADIUS, hexToWorld, mirrorBoardPoint, nearestBenchSlot, nearestHex } from './coords.ts'
-import { getUi, setUi } from '../ui/uiStore.ts'
+import { getUi, setUi, useUi } from '../ui/uiStore.ts'
 
 export const ROLE_COLORS: Record<Role, string> = {
   LINE: '#6c7da3',
@@ -66,25 +66,138 @@ function roleLabelTexture(text: string, color: string): THREE.CanvasTexture {
 
 const hexGeo = new THREE.CylinderGeometry(HEX_RADIUS * 0.93, HEX_RADIUS * 0.93, 0.14, 6)
 const hexRimGeo = new THREE.RingGeometry(HEX_RADIUS * 0.86, HEX_RADIUS * 0.95, 6)
+const EVEN_NEIGHBORS = [
+  [1, 0],
+  [-1, 0],
+  [-1, -1],
+  [0, -1],
+  [-1, 1],
+  [0, 1],
+] as const
+const ODD_NEIGHBORS = [
+  [1, 0],
+  [-1, 0],
+  [0, -1],
+  [1, -1],
+  [0, 1],
+  [1, 1],
+] as const
 
 function boardPoint(hex: Hex, mirrored: boolean): [number, number] {
   const [x, z] = hexToWorld(hex)
   return mirrored ? mirrorBoardPoint(x, z) : [x, z]
 }
 
-function HexTile({ side, hex, state, onClick, mirrored }: { side: Side; hex: Hex; state: 'idle' | 'target' | 'blocked' | 'selected'; onClick: () => void; mirrored: boolean }) {
+function HexTile({ side, hex, state, recommended, onClick, mirrored }: { side: Side; hex: Hex; state: 'idle' | 'target' | 'blocked' | 'selected'; recommended: boolean; onClick: () => void; mirrored: boolean }) {
   const role = roleForHex(side, hex)
   const [x, z] = boardPoint(hex, mirrored)
   const color = ROLE_COLORS[role]
-  const emissive = state === 'target' ? 0.9 : state === 'selected' ? 0.6 : 0.15
+  const emissive = state === 'target' ? 0.9 : state === 'selected' ? 0.6 : recommended ? 0.38 : 0.15
+  const opacity = state === 'target' ? 0.75 : recommended ? 0.58 : 0.42
   return (
     <group position={[x, 0.07, z]} name={`hex-${side}-${hex.col}-${hex.row}`}>
       <mesh geometry={hexGeo} rotation-y={Math.PI / 6} onClick={(e) => (e.stopPropagation(), onClick())}>
-        <meshStandardMaterial color={state === 'blocked' ? '#5a2a2a' : color} transparent opacity={state === 'target' ? 0.75 : 0.42} emissive={color} emissiveIntensity={emissive} roughness={0.7} />
+        <meshStandardMaterial color={state === 'blocked' ? '#5a2a2a' : color} transparent opacity={opacity} emissive={color} emissiveIntensity={emissive} roughness={0.7} />
       </mesh>
       <mesh geometry={hexRimGeo} rotation-x={-Math.PI / 2} position-y={0.08}>
         <meshBasicMaterial color={state === 'target' ? '#ffffff' : color} transparent opacity={0.9} toneMapped={false} />
       </mesh>
+    </group>
+  )
+}
+
+/** Soft halo plus a light rim, the same treatment as an owned shop card, in the zone color. */
+function zoneGlowTexture(color: string): THREE.CanvasTexture {
+  const w = 128
+  const h = 4
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')!
+  const base = new THREE.Color(color)
+  const data = ctx.createImageData(w, h)
+  for (let x = 0; x < w; x++) {
+    const d = Math.abs((x + 0.5) / w - 0.5) * 2
+    const halo = Math.exp(-7.5 * d * d)
+    const rim = Math.exp(-90 * d * d)
+    const mix = rim * 0.75
+    const r = Math.round((base.r + (1 - base.r) * mix) * 255)
+    const g = Math.round((base.g + (1 - base.g) * mix) * 255)
+    const b = Math.round((base.b + (1 - base.b) * mix) * 255)
+    const a = Math.round(Math.min(1, halo * 0.92) * 255)
+    for (let y = 0; y < h; y++) {
+      const i = (y * w + x) * 4
+      data.data[i] = r
+      data.data[i + 1] = g
+      data.data[i + 2] = b
+      data.data[i + 3] = a
+    }
+  }
+  ctx.putImageData(data, 0, 0)
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.magFilter = THREE.LinearFilter
+  tex.minFilter = THREE.LinearFilter
+  tex.needsUpdate = true
+  return tex
+}
+
+/** Outer edge of the great-fit zone. Each edge takes its hex's role color. Shared sides inside the zone stay dark. */
+function SectionBorder({ hexes, side, mirrored }: { hexes: Hex[]; side: Side; mirrored: boolean }) {
+  const { bars, materials } = useMemo(() => {
+    const materials = new Map<string, THREE.MeshBasicMaterial>()
+    const materialFor = (color: string) => {
+      let mat = materials.get(color)
+      if (!mat) {
+        mat = new THREE.MeshBasicMaterial({
+          map: zoneGlowTexture(color),
+          transparent: true,
+          depthWrite: false,
+          depthTest: false,
+          toneMapped: false,
+        })
+        materials.set(color, mat)
+      }
+      return mat
+    }
+    const inside = new Set(hexes.map((h) => hexKey(h)))
+    const bars: { pos: [number, number, number]; rot: number; len: number; color: string }[] = []
+    for (const h of hexes) {
+      const color = ROLE_COLORS[roleForHex(side, h)]
+      materialFor(color)
+      const [x, z] = boardPoint(h, mirrored)
+      const deltas = h.row % 2 === 1 ? ODD_NEIGHBORS : EVEN_NEIGHBORS
+      for (const [dc, dr] of deltas) {
+        const n = { col: h.col + dc, row: h.row + dr }
+        if (inside.has(hexKey(n))) continue
+        const [nx, nz] = boardPoint(n, mirrored)
+        const dx = nx - x
+        const dz = nz - z
+        const dist = Math.hypot(dx, dz) || 1
+        bars.push({ pos: [(x + nx) / 2, 0.24, (z + nz) / 2], rot: Math.atan2(-dz, dx), len: dist / Math.sqrt(3), color })
+      }
+    }
+    return { bars, materials }
+  }, [hexes, side, mirrored])
+  useEffect(
+    () => () => {
+      for (const mat of materials.values()) {
+        mat.map?.dispose()
+        mat.dispose()
+      }
+    },
+    [materials],
+  )
+  if (!bars.length) return null
+  return (
+    <group>
+      {bars.map((b, i) => (
+        <group key={i} position={b.pos} rotation={[0, b.rot, 0]}>
+          <mesh rotation-x={-Math.PI / 2} material={materials.get(b.color)} renderOrder={8}>
+            <planeGeometry args={[1.35, b.len]} />
+          </mesh>
+        </group>
+      ))}
     </group>
   )
 }
@@ -271,6 +384,7 @@ export function PrepBoard({
         d.active = true
         setUi({ dragging: d.id, hover: null })
         document.body.style.cursor = 'grabbing'
+        force()
       }
       if (!d.active) return
       const rect = el.getBoundingClientRect()
@@ -320,6 +434,29 @@ export function PrepBoard({
   }, [gl, camera, actions, side, coach])
 
   const dragId = drag.current?.active ? drag.current.id : null
+  const dragDef = dragId ? ATHLETE_BY_ID[coach.board.roster.find((r) => r.instanceId === dragId)?.definitionId ?? ''] : null
+  // Shop cards hover a definition; athletes on the board hover an instance. Either one previews the great-fit zone.
+  const hoverFocus = useUi((s) => {
+    const h = s.hover
+    if (!h || s.dragging) return null
+    if (h.kind === 'definition') return `def:${h.definitionId}`
+    if (h.kind === 'instance') return `inst:${h.coachId}:${h.instanceId}`
+    return null
+  })
+  const hoverDef = (() => {
+    if (!hoverFocus) return null
+    if (hoverFocus.startsWith('def:')) return ATHLETE_BY_ID[hoverFocus.slice(4)] ?? null
+    const rest = hoverFocus.slice(5)
+    const sep = rest.indexOf(':')
+    if (rest.slice(0, sep) !== coach.id) return null
+    const inst = coach.board.roster.find((r) => r.instanceId === rest.slice(sep + 1))
+    return inst ? (ATHLETE_BY_ID[inst.definitionId] ?? null) : null
+  })()
+  const focusDef = dragDef ?? hoverDef
+  // Kickers never take a hex. They kick from the bench, so that row is the recommendation.
+  const benchHome = focusDef?.primaryPosition === 'K'
+  const greatHexes = focusDef && !benchHome ? allHexes().filter((h) => fitLabel(roleFit(focusDef, roleForHex(side, h))) === 'Great') : []
+  const greatKeys = new Set(greatHexes.map((h) => hexKey(h)))
   const tileState = (h: Hex): 'idle' | 'target' | 'blocked' | 'selected' => {
     const hv = hoverHex.current
     const occupied = instanceAt(coach.board, side, h)
@@ -350,12 +487,14 @@ export function PrepBoard({
           side={side}
           hex={h}
           state={tileState(h)}
+          recommended={greatKeys.has(hexKey(h))}
           mirrored={mirrored}
           onClick={() => {
             if (!readOnly && selectedId) actions.place(side, selectedId, h)
           }}
         />
       ))}
+      <SectionBorder hexes={greatHexes} side={side} mirrored={mirrored} />
       <RoleLabels side={side} mirrored={mirrored} />
       <WalkOnGhosts coach={coach} side={side} mirrored={mirrored} />
       {/* Bench pads */}
@@ -363,11 +502,20 @@ export function PrepBoard({
         const [bx, bz] = benchSlotToWorld(i)
         const [x, z] = mirrored ? mirrorBoardPoint(bx, bz) : [bx, bz]
         const hot = dragId !== null && hoverSlot.current === i
+        const recommended = benchHome && !hot
         return (
-          <mesh key={i} position={[x, 0.06, z]} rotation-x={-Math.PI / 2} name={`bench-${i}`}>
-            <circleGeometry args={[1.25, 24]} />
-            <meshBasicMaterial color={hot ? '#ffe066' : '#1b1830'} transparent opacity={hot ? 0.9 : 0.55} depthWrite={false} />
-          </mesh>
+          <group key={i} position={[x, 0.06, z]} rotation-x={-Math.PI / 2}>
+            <mesh name={`bench-${i}`}>
+              <circleGeometry args={[1.25, 24]} />
+              <meshBasicMaterial color={hot ? '#ffe066' : recommended ? '#ffe7a0' : '#1b1830'} transparent opacity={hot ? 0.9 : recommended ? 0.85 : 0.55} depthWrite={false} />
+            </mesh>
+            {recommended && (
+              <mesh>
+                <ringGeometry args={[1.2, 1.48, 28]} />
+                <meshBasicMaterial color="#fff6c4" transparent opacity={0.95} toneMapped={false} depthWrite={false} />
+              </mesh>
+            )}
+          </group>
         )
       })}
       {visible.map((id) => (

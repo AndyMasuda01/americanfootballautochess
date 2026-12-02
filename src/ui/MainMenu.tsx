@@ -54,6 +54,9 @@ export function MainMenu() {
           >
             New match
           </button>
+          <button className="btn" data-testid="practice" onClick={() => navigate('/match?tutorial=1')}>
+            Practice
+          </button>
           <button className="btn" data-testid="play-online" onClick={() => navigate('/online')}>
             Play online
           </button>

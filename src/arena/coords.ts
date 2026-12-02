@@ -31,7 +31,8 @@ export const BOARD_ORIGIN: [number, number] = [2 + PREP_FIELD_SHIFT, 0]
 
 /** Row 0 is the front (line of scrimmage side, far from the camera); row 3 is closest to the camera. */
 export function hexToWorld(h: Hex): [number, number] {
-  const odd = h.row % 2 === 1 ? 0.5 : 0
+  // ((row % 2) + 2) % 2 keeps row -1 odd. The line's upfield edge is drawn against that off-board row.
+  const odd = ((h.row % 2) + 2) % 2 === 1 ? 0.5 : 0
   const x = BOARD_ORIGIN[0] - (h.row - (BOARD_ROWS - 1) / 2) * HEX_ROW_STEP
   const z = BOARD_ORIGIN[1] + (h.col + odd - (BOARD_COLS - 1) / 2 - 0.25) * HEX_W
   return [x, z]

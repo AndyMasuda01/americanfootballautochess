@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { getTestFlags, humanCoach, initHumanMatch, liveRoundScore, type MatchControllerState } from '../app/matchController.ts'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { getTestFlags, humanCoach, initHumanMatch, liveRoundScore, tutorialMatch, type MatchControllerState } from '../app/matchController.ts'
 import { matchReducer, type MatchAction } from '../app/matchReducer.ts'
 import { alignPrepClock, isServerCommand } from '../online/session.ts'
 import type { PrepCommand } from '../online/protocol.ts'
@@ -17,7 +17,9 @@ import { PassiveOfferModal } from './hud/PassiveOffer.tsx'
 import { PlayCallChips, PlayCallerDrawer } from './hud/PlayCaller.tsx'
 import { ShopBar } from './hud/ShopBar.tsx'
 import { PauseMenu, ResultsModal, SettingsModal } from './Modals.tsx'
+import { gateTutorialAction } from '../tutorial/script.ts'
 import { getUi, setUi, useUi } from './uiStore.ts'
+import { TutorialCoach, TutorialDone } from './hud/Tutorial.tsx'
 
 declare global {
   interface Window {
@@ -44,6 +46,7 @@ function withLocalView(cur: MatchControllerState, next: MatchControllerState): M
 
 function initialState(): MatchControllerState {
   const params = new URLSearchParams(window.location.search)
+  if (params.get('tutorial') === '1') return tutorialMatch(Date.now())
   if (params.get('resume') === '1') {
     const saved = loadMatch()
     if (saved) return saved
@@ -72,6 +75,11 @@ function FlashOverlay({ bus }: { bus: FxBus }) {
 export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
   const [state, rawDispatch] = useReducer(matchReducer, undefined, () => online?.synced ?? initialState())
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const tutorial = searchParams.get('tutorial') === '1'
+  const tutorialRef = useRef(tutorial)
+  tutorialRef.current = tutorial
+  const seenSnap = useRef(false)
   const stateRef = useRef(state)
   useEffect(() => {
     stateRef.current = state
@@ -96,6 +104,11 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
         online.sendDone()
         rawDispatch({ type: 'presentResult' })
         return
+      }
+      if (tutorialRef.current) {
+        const gated = gateTutorialAction(stateRef.current, a)
+        if (!gated) return
+        a = gated
       }
       rawDispatch(a)
     },
@@ -146,11 +159,12 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
   }, [dispatch, online])
 
   // Autosave at prep; a finished match clears the save. Online lobbies are not the local save.
+  // Practice never writes the save, so Continue still opens the real match.
   useEffect(() => {
-    if (online) return
+    if (online || tutorial) return
     if (state.phase === 'prep') saveMatch(state)
     if (state.phase === 'finished') clearSave()
-  }, [state, online])
+  }, [state, online, tutorial])
 
   useEffect(() => {
     if (state.phase !== 'prep') setUi({ scoutingId: null, playCallerOpen: false, hover: null })
@@ -254,6 +268,9 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
     navigate('/')
   }
 
+  if (tutorial && state.phase === 'combat' && combatInfo?.result) seenSnap.current = true
+  if (!tutorial || state.phase === 'prep') seenSnap.current = false
+
   const inPrep = state.phase === 'prep'
   const scoutingId = useUi((s) => s.scoutingId)
   const scouted = scoutingId ? state.match.coaches.find((c) => c.id === scoutingId) : null
@@ -274,7 +291,7 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
                 {state.message}
               </div>
             )}
-            <TipCard round={state.match.round} />
+            {!tutorial && <TipCard round={state.match.round} />}
             {scouted && (
               <div className="scout-banner panel" data-testid="scout-banner">
                 Scouting {scouted.displayName} ({state.placementSide}) • click them again to return
@@ -283,12 +300,25 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
             {playCallerOpen && !scouted && <PlayCallerDrawer coach={human} side={state.placementSide} dispatch={dispatch} />}
           </>
         )}
+        {tutorial && state.phase !== 'roundSummary' && <TutorialCoach state={state} />}
         {inPrep && state.passiveOffer && !paused && !settingsOpen && <PassiveOfferModal offer={state.passiveOffer} owned={human.passives} dispatch={dispatch} />}
-        <PlayerList state={state} opponentId={null} hidden={state.phase === 'combat'} />
-        {state.phase === 'combat' && <CombatHud info={combatInfo} score={liveScore} yourTeam={yourTeam} opponentTeam={opponentTeam} dispatch={dispatch} />}
+        <PlayerList state={state} opponentId={null} hidden={state.phase === 'combat'} lockScout={tutorial} />
+        {state.phase === 'combat' && (
+          <CombatHud info={combatInfo} score={liveScore} yourTeam={yourTeam} opponentTeam={opponentTeam} dispatch={dispatch} canSkip={!tutorial || seenSnap.current} />
+        )}
         {inPrep && !playCallerOpen && <CombatLog log={state.log} />}
         <AthleteTooltip coaches={state.match.coaches} side={state.placementSide} units={combatInfo?.units} />
       </div>
+      {tutorial && state.phase === 'roundSummary' && state.summary && (
+        <TutorialDone
+          summary={state.summary}
+          hp={human.hp}
+          onPlay={() => {
+            navigate('/match', { replace: true })
+            dispatch({ type: 'new', seed: Math.floor(Math.random() * 1e9), flags: {}, now: Date.now() })
+          }}
+        />
+      )}
       {state.phase === 'finished' && (
         <ResultsModal
           state={state}

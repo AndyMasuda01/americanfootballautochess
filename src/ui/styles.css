@@ -1063,6 +1063,40 @@ button {
   letter-spacing: -1px;
 }
 
+/* practice coach */
+.tutorial {
+  position: absolute;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, calc(100% - 24px));
+  z-index: 30;
+  padding: 0.75rem 1rem 0.9rem;
+}
+.tutorial__kicker {
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.tutorial h2 {
+  margin: 0.1rem 0 0.3rem;
+  font-size: 1.15rem;
+}
+.tutorial p {
+  margin: 0;
+}
+.tutorial-spot {
+  position: fixed;
+  pointer-events: none;
+  z-index: 35;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 3px #ffe7a0,
+    0 0 16px 4px rgba(255, 207, 74, 0.55);
+}
+
 /* message toast */
 .toast {
   position: absolute;
