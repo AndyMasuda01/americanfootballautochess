@@ -11,6 +11,7 @@ export const WALK_ON_RATINGS: Record<Position, Ratings> = {
   LB: { speed: 58, power: 58, hands: 30, cover: 48, block: 40, pass: 20, vision: 45 },
   CB: { speed: 70, power: 38, hands: 38, cover: 58, block: 20, pass: 15, vision: 45 },
   S: { speed: 66, power: 48, hands: 38, cover: 55, block: 30, pass: 15, vision: 48 },
+  NB: { speed: 68, power: 42, hands: 36, cover: 52, block: 24, pass: 15, vision: 46 },
   K: { speed: 45, power: 52, hands: 50, cover: 15, block: 15, pass: 40, vision: 40 },
 }
 

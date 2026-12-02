@@ -1,6 +1,6 @@
 import type { RULES } from '../data/rules.fixture.ts'
 
-export type Position = 'QB' | 'RB' | 'WR' | 'TE' | 'OL' | 'DL' | 'LB' | 'CB' | 'S' | 'K'
+export type Position = 'QB' | 'RB' | 'WR' | 'TE' | 'OL' | 'DL' | 'LB' | 'CB' | 'S' | 'NB' | 'K'
 
 export type Side = 'offense' | 'defense'
 

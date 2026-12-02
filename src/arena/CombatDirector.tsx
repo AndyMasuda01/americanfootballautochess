@@ -402,7 +402,8 @@ export function CombatDirector(props: DirectorProps) {
         const v = ballVelocity(play.ball, tTrack)
         const last = play.ball[play.ball.length - 1]!
         const landing = !play.fgAttempt && ball.z < 0.45 && v.vz < -0.5
-        if (landing || tTrack >= last.t) {
+        // A made kick stays on its flight and cuts. Letting it go loose sends it out of bounds before the replay.
+        if (!play.fgMade && (landing || tTrack >= last.t)) {
           const [bx, bz] = fieldToWorld(ball.x, ball.y)
           const vel = new THREE.Vector3(v.vx, v.vz, v.vy)
           const tumbling = play.fgAttempt && kickT !== null && tTrack >= kickT

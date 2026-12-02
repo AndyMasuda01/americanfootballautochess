@@ -35,6 +35,7 @@ const BUILD_BY_POSITION: Record<Position, BodyBuild> = {
   S: 'athlete',
   WR: 'speedster',
   CB: 'speedster',
+  NB: 'speedster',
   QB: 'passer',
   K: 'kicker',
 }
@@ -49,6 +50,7 @@ const NUMBER_RANGE: Record<Position, [number, number]> = {
   LB: [40, 59],
   CB: [20, 39],
   S: [20, 49],
+  NB: [20, 39],
   K: [1, 9],
 }
 
@@ -91,6 +93,7 @@ const PORTRAIT_LOOK: Record<Position, Omit<AthleteLook, 'build' | 'headScale' | 
   LB: { skin: '#74361d', hair: '#1a120e', number: 54, visor: false, eyeBlack: false, facial: 0, expression: 0, mustache: false, freckles: false },
   CB: { skin: '#d9a06a', hair: '#3a2414', number: 24, visor: false, eyeBlack: 'wing', facial: 0, expression: 0, mustache: false, freckles: false },
   S: { skin: '#e0b48a', hair: '#1a120e', number: 21, visor: false, eyeBlack: false, facial: 0, expression: 0, mustache: false, freckles: false },
+  NB: { skin: '#c48a5a', hair: '#1a120e', number: 26, visor: false, eyeBlack: 'bar', facial: 1, expression: 0, mustache: false, freckles: false },
   K: { skin: '#f3d0b4', hair: '#b85a32', number: 3, visor: false, eyeBlack: false, facial: 0, expression: 0, mustache: false, freckles: true },
 }
 

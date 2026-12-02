@@ -124,6 +124,9 @@ export function pursue(start: Vec, startT: number, endT: number, speed: number, 
   return (t) => {
     if (t <= startT) return start
     const i = Math.min(pts.length - 1, Math.floor((t - startT) / dt))
-    return pts[i]!.p
+    const a = pts[i]!
+    const b = pts[Math.min(pts.length - 1, i + 1)]!
+    if (b.t <= a.t) return a.p
+    return lerpVec(a.p, b.p, Math.min(1, (t - a.t) / (b.t - a.t)))
   }
 }

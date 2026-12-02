@@ -116,6 +116,8 @@ export const ROLE_FIT: Record<Position, Record<Role, number>> = {
   LB: { LINE: 0.5, SLOT: 0.55, BACK: 0.55, WIDE: 0.35, POCKET: 0.25, FRONT: 0.75, BOX: 1, NICKEL: 0.8, CORNER: 0.5, DEEP: 0.6 },
   CB: { LINE: 0.15, SLOT: 0.5, BACK: 0.4, WIDE: 0.55, POCKET: 0.2, FRONT: 0.25, BOX: 0.45, NICKEL: 0.9, CORNER: 1, DEEP: 0.75 },
   S: { LINE: 0.2, SLOT: 0.45, BACK: 0.5, WIDE: 0.45, POCKET: 0.2, FRONT: 0.35, BOX: 0.7, NICKEL: 0.85, CORNER: 0.75, DEEP: 1 },
+  // Great only in the nickel. Other spots stay under the suggestion threshold so the glow points at the purple hexes.
+  NB: { LINE: 0.15, SLOT: 0.5, BACK: 0.35, WIDE: 0.45, POCKET: 0.2, FRONT: 0.25, BOX: 0.6, NICKEL: 1, CORNER: 0.65, DEEP: 0.55 },
   K: { LINE: 0.15, SLOT: 0.2, BACK: 0.2, WIDE: 0.2, POCKET: 0.3, FRONT: 0.15, BOX: 0.15, NICKEL: 0.15, CORNER: 0.15, DEEP: 0.2 },
 }
 

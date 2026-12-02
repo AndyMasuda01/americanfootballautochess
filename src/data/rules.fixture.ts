@@ -82,7 +82,7 @@ export const RULES = {
     normalPlayMs: 4000,
     explosivePlayMs: 7000,
   },
-  athleteCountBounds: { min: 28, max: 32 },
+  athleteCountBounds: { min: 28, max: 34 },
   schemeCount: 8,
   playCallCountBounds: { min: 8, max: 12 },
   /** Long enough to set and scout both an offense and a defense board. */

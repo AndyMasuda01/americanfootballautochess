@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import { buildTimeline } from '../../../src/arena/choreo.ts'
 import { sampleBall } from '../../../src/arena/trackSample.ts'
 import { runSeries } from '../../../src/sim/drive.ts'
 import { FIELD_CENTER_Y, GOAL_POST, runSpeed } from '../../../src/sim/field.ts'
-import { meshPace, pickQb, resolvePlay } from '../../../src/sim/playResolver.ts'
+import { ATHLETE_BY_ID } from '../../../src/data/athletes.ts'
+import { effectiveRatings } from '../../../src/sim/lineup.ts'
+import { breakTackleChance, meshPace, pickQb, resolvePlay, RETRY_COOLDOWN } from '../../../src/sim/playResolver.ts'
 import { IDS, playInput, team } from './fixtures.ts'
 
 const A = team('A', IDS.slice(0, 16))
@@ -29,7 +32,9 @@ describe('play resolver', () => {
     expect(mean(STARS)).toBeGreaterThan(mean(EMPTY))
   })
 
-  it('a defender who missed gets another tackle once the runner is in front of him', () => {
+  it('a missed tackle starts the chase at once, and the same defender cannot tackle again until the cooldown', () => {
+    const nearest = (track: { t: number; x: number; y: number }[], t: number) =>
+      track.reduce((best, p) => (Math.abs(p.t - t) < Math.abs(best.t - t) ? p : best))
     let again = 0
     for (let s = 0; s < 80; s++) {
       const res = resolvePlay(playInput(A, B, 'call_inside_zone', 'call_blitz_arena', 4_000 + s))
@@ -42,8 +47,18 @@ describe('play resolver', () => {
         times.push(a.t)
         byDefender.set(defender, times)
       }
-      for (const times of byDefender.values()) {
-        if (times.length >= 2 && times[1]! > times[0]! + 0.2) again++
+      for (const [uid, times] of byDefender) {
+        if (times.length < 2 || times[1]! <= times[0]! + 0.2) continue
+        expect(times[1]!).toBeGreaterThanOrEqual(times[0]! + RETRY_COOLDOWN - 0.02)
+        const track = res.tracks[uid] ?? []
+        const atMiss = nearest(track, times[0]!)
+        const soon = nearest(track, times[0]! + 0.2)
+        expect(Math.hypot(soon.x - atMiss.x, soon.y - atMiss.y)).toBeGreaterThan(0.2)
+        const carrier = res.actions.find((a) => a.kind === 'juke' && a.t === times[0] && a.actors[1] === uid)?.actors[0]
+        const ball = carrier ? nearest(res.tracks[carrier] ?? [], times[1]!) : null
+        const atTackle = nearest(track, times[1]!)
+        if (ball) expect(Math.hypot(atTackle.x - ball.x, atTackle.y - ball.y)).toBeLessThan(2.2)
+        again++
       }
     }
     expect(again).toBeGreaterThan(0)
@@ -129,6 +144,27 @@ describe('play resolver', () => {
     expect(fast).toEqual([])
   })
 
+  it('a starred-up Juice breaks fewer tackles than a higher-rarity back', () => {
+    const tackleOf = (id: string, stars: 1 | 2 | 3) => {
+      const r = effectiveRatings(ATHLETE_BY_ID[id]!, stars, 'BOX').ratings
+      return 0.5 * (r.power / 100) + 0.25 * (r.speed / 100) + 0.25 * (r.vision / 100)
+    }
+    const breakOf = (id: string, stars: 1 | 2 | 3, tackle: number) => {
+      const r = effectiveRatings(ATHLETE_BY_ID[id]!, stars, 'BACK').ratings
+      const elusive = 0.45 * (r.speed / 100) + 0.3 * (r.power / 100) + 0.25 * (r.vision / 100)
+      return breakTackleChance(elusive, tackle, false)
+    }
+    const lb = tackleOf('lb_ash', 1)
+    const juice2 = breakOf('rb_june', 2, lb)
+    const juice3 = breakOf('rb_june', 3, lb)
+    expect(juice2).toBeLessThan(0.36)
+    expect(juice3).toBeGreaterThan(juice2)
+    expect(juice3).toBeLessThan(0.46)
+    expect(breakOf('rb_otis', 2, lb)).toBeGreaterThan(juice3)
+    expect(breakOf('rb_kane', 2, lb)).toBeGreaterThan(juice3 + 0.08)
+    expect(breakOf('rb_kane', 1, lb)).toBeGreaterThan(breakOf('rb_june', 1, lb))
+  })
+
   it('a draw takes off straight ahead from where the quarterback secures the ball', () => {
     const input = playInput(A, B, 'call_qb_draw', 'call_cover3', 12)
     const qb = pickQb(input.offense)
@@ -141,6 +177,43 @@ describe('play resolver', () => {
     const straight = (res.tracks[qb.uid] ?? []).filter((p) => p.t >= fake!.t + 0.35 && p.t < Math.min(fake!.t + 0.9, jukeAt))
     expect(straight.length).toBeGreaterThan(0)
     for (const p of straight) expect(Math.abs(p.y - fake!.y)).toBeLessThan(1.25)
+  })
+
+  it('on a draw the back steps up into the man who can reach the quarterback', () => {
+    const nearest = (track: { t: number; x: number; y: number }[], t: number) =>
+      track.reduce((best, p) => (Math.abs(p.t - t) < Math.abs(best.t - t) ? p : best))
+    let engaged = 0
+    const plays = 24
+    for (let s = 0; s < plays; s++) {
+      const input = playInput(A, B, 'call_qb_draw', 'call_blitz_arena', 3_300 + s)
+      const res = resolvePlay(input)
+      const qb = pickQb(input.offense)
+      const back = input.offense.find((u) => u.role === 'BACK' && u.uid !== qb.uid)!
+      const threats = input.defense.filter((d) => d.role === 'FRONT' || d.role === 'BOX' || d.role === 'NICKEL')
+      const track = res.tracks[back.uid] ?? []
+      const start = track[0]!
+      let startGap = Infinity
+      let closest = Infinity
+      let atT = 0
+      for (const d of threats) {
+        const t0 = (res.tracks[d.uid] ?? [])[0]
+        if (t0) startGap = Math.min(startGap, Math.hypot(start.x - t0.x, start.y - t0.y))
+      }
+      for (const p of track) {
+        if (p.t > 2) break
+        for (const d of threats) {
+          const at = nearest(res.tracks[d.uid] ?? [], p.t)
+          const gap = Math.hypot(p.x - at.x, p.y - at.y)
+          if (gap < closest) {
+            closest = gap
+            atT = p.t
+          }
+        }
+      }
+      const steppedUp = nearest(track, atT).x > (res.tracks[qb.uid] ?? [])[0]!.x - 0.4
+      if (closest < 3 && closest < startGap - 1 && steppedUp) engaged++
+    }
+    expect(engaged).toBeGreaterThan(plays * 0.6)
   })
 
   it('a play-action fake waits for the back to reach the quarterback', () => {
@@ -209,9 +282,12 @@ describe('play resolver', () => {
           continue
         }
         const endT = res.ball.at(-1)!.t
+        const times = [kick.t]
+        for (let t = kick.t + 0.02; t < endT; t += 0.02) times.push(t)
+        times.push(endT)
         let prev = sampleBall(res.ball, kick.t)
         let crossing: { y: number; z: number } | null = null
-        for (let t = kick.t; t <= endT; t += 0.02) {
+        for (const t of times) {
           const b = sampleBall(res.ball, t)
           if (prev.x < GOAL_POST.x && b.x >= GOAL_POST.x) {
             const u = (GOAL_POST.x - prev.x) / (b.x - prev.x)
@@ -235,6 +311,14 @@ describe('play resolver', () => {
         const landedOff = Math.abs(landed.y - FIELD_CENTER_Y)
         if (res.fgMade && landedOff + ballR >= GOAL_POST.halfWidth) problems.push(`make lands outside from ${fieldPosition}`)
         if (!res.fgMade && landedOff - ballR <= GOAL_POST.halfWidth) problems.push(`miss lands inside from ${fieldPosition}`)
+        if (res.fgMade) {
+          const last = res.ball.at(-1)!
+          if (last.x > GOAL_POST.x + 0.05) problems.push(`make follows the ball past the posts from ${fieldPosition}`)
+          if (res.duration > last.t + 0.05) problems.push(`make stays live after it is through from ${fieldPosition}`)
+          const names = buildTimeline(res, { firstPlay: false, replays: true, reducedMotion: false }).segments.map((s) => s.name)
+          if (names.includes('whistle') || names.includes('celebrate')) problems.push(`make lingers before the replay from ${fieldPosition}`)
+          if (names.at(-1) !== 'replay') problems.push(`make does not cut to the replay from ${fieldPosition}`)
+        }
       }
     }
     expect(problems).toEqual([])

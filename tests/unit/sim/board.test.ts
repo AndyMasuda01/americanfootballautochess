@@ -3,7 +3,7 @@ import { arrangeBoards, pickPlayCalls, runPrepPhase } from '../../../src/ai/stan
 import { ATHLETE_BY_ID, ATHLETES } from '../../../src/data/athletes.ts'
 import { RULES } from '../../../src/data/rules.fixture.ts'
 import { benchLayout, benchOf, dedupeRoster, dropOnBench, placeOnHex, removeFromSide, uniqueInstanceId, validateBoard } from '../../../src/sim/formation.ts'
-import { allHexes, BOARD_COLS, BOARD_ROWS, fitScale, hexNeighbors, roleFit, roleForHex } from '../../../src/sim/hex.ts'
+import { allHexes, BOARD_COLS, BOARD_ROWS, DEFENSE_ROLES, fitLabel, fitScale, hexNeighbors, roleFit, roleForHex } from '../../../src/sim/hex.ts'
 import { buyXp, gainXp, shopOddsForLevel } from '../../../src/sim/leveling.ts'
 import { buildLineup } from '../../../src/sim/lineup.ts'
 import { createCoach, pairCoachesForRound } from '../../../src/sim/match.ts'
@@ -50,6 +50,19 @@ describe('hex board', () => {
     expect(roleFit(wr, 'LINE')).toBeLessThan(0.5)
     expect(fitScale(1)).toBe(1)
     expect(fitScale(0)).toBeCloseTo(0.4)
+  })
+
+  it('a nickelback is Great only in the nickel, and that is where they get placed', () => {
+    for (const id of ['nb_penny', 'nb_dax']) {
+      const def = ATHLETE_BY_ID[id]!
+      const great = DEFENSE_ROLES.filter((role) => fitLabel(roleFit(def, role)) === 'Great')
+      expect(great).toEqual(['NICKEL'])
+    }
+    const c = arrangeBoards(coachWith(['nb_penny', 'cb_finn', 'lb_ash', 's_ember', 'dl_moss'], 8))
+    const penny = c.board.roster.find((r) => r.definitionId === 'nb_penny')!
+    const hex = c.board.defense[penny.instanceId]
+    expect(hex).toBeTruthy()
+    expect(roleForHex('defense', hex!)).toBe('NICKEL')
   })
 
   it('board cap follows coach level, per side', () => {

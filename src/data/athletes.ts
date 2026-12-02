@@ -26,7 +26,8 @@ function r(speed: number, power: number, hands: number, cover: number, block: nu
 export const ATHLETES: AthleteDefinition[] = [
   // Tier 1 (gray)
   athlete('qb_tad', 'Chip Dalrymple', 'QB', [], 1, 1.0, r(60, 52, 55, 18, 20, 70, 66), ['short_game', 'play_action']),
-  athlete('rb_june', 'Duke "The Juice" Harrington', 'RB', ['S'], 1, 1.0, r(80, 68, 55, 46, 34, 28, 60), ['power_run', 'short_game'], 'Juice'),
+  // Stars scale softly. A 3-star Juice is a good back, and the higher-rarity backs still break more tackles than he does.
+  athlete('rb_june', 'Duke "The Juice" Harrington', 'RB', ['S'], 1, 0.75, r(80, 68, 55, 46, 34, 28, 60), ['power_run', 'short_game'], 'Juice'),
   // Early-game slot: quick enough to win underneath, not a burner. Stars scale softly so he doesn't midgame snowball.
   athlete('wr_lane', 'Velocity Jones', 'WR', ['CB'], 1, 0.85, r(76, 42, 58, 48, 22, 26, 52), ['short_game', 'air_raid']),
   athlete('ol_gus', 'Gus Haverford', 'OL', ['DL'], 1, 0.9, r(42, 78, 38, 28, 82, 18, 40), ['power_run']),
@@ -43,6 +44,8 @@ export const ATHLETES: AthleteDefinition[] = [
   athlete('lb_zoe', 'Marcus Delaney', 'LB', ['TE'], 2, 1.15, r(74, 76, 42, 68, 52, 38, 64), ['man_press', 'zone_soft']),
   athlete('cb_pax', 'Pick-Six Pemberton', 'CB', ['WR'], 2, 1.1, r(88, 48, 52, 82, 28, 26, 66), ['zone_soft', 'cover2']),
   athlete('s_ember', 'Ricky Navarro', 'S', ['RB'], 2, 1.05, r(82, 58, 50, 78, 40, 30, 68), ['man_press', 'pressure']),
+  // Great only in the nickel: the flat on Cover 3, and an extra blitzer.
+  athlete('nb_penny', 'Peregrine "Blink" Ashworth', 'NB', [], 2, 1.1, r(82, 56, 48, 76, 30, 22, 68), ['zone_soft', 'pressure'], 'Blink'),
 
   // Tier 3 (blue)
   athlete('qb_eli', 'Cannon Armstrong', 'QB', [], 3, 1.4, r(65, 55, 60, 18, 20, 80, 77), ['short_game', 'power_run']),
@@ -60,6 +63,7 @@ export const ATHLETES: AthleteDefinition[] = [
   athlete('dl_brutus', 'Brutus Maximus Cole', 'DL', ['OL'], 4, 1.5, r(58, 92, 35, 38, 75, 22, 45), ['pressure', 'man_press']),
   athlete('cb_jett', 'Jett Lagerqvist', 'CB', ['WR'], 4, 1.45, r(94, 50, 58, 90, 30, 28, 70), ['man_press', 'cover2']),
   athlete('lb_rook', 'Captain Major Vance', 'LB', ['TE'], 4, 1.5, r(82, 86, 50, 76, 58, 40, 78), ['pressure', 'man_press'], 'Major'),
+  athlete('nb_dax', 'Dax Moreau', 'NB', [], 4, 1.4, r(90, 64, 52, 84, 34, 24, 74), ['zone_soft', 'pressure'], 'Shadow'),
 
   // Tier 5 (gold)
   athlete('qb_mason', 'Maverick St. Laurent III', 'QB', [], 5, 1.8, r(72, 58, 68, 20, 22, 94, 92), ['air_raid', 'play_action', 'short_game']),

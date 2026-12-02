@@ -32,7 +32,7 @@ describe('chibi clips', () => {
 
 describe('per-position builds', () => {
   it('every roster athlete has a look with a build that matches the position', () => {
-    const expected: Record<string, string> = { OL: 'lineman', DL: 'lineman', TE: 'big', LB: 'big', RB: 'athlete', S: 'athlete', WR: 'speedster', CB: 'speedster', QB: 'passer', K: 'kicker' }
+    const expected: Record<string, string> = { OL: 'lineman', DL: 'lineman', TE: 'big', LB: 'big', RB: 'athlete', S: 'athlete', WR: 'speedster', CB: 'speedster', NB: 'speedster', QB: 'passer', K: 'kicker' }
     for (const a of ATHLETES) {
       const look = ATHLETE_LOOKS[a.id]
       expect(look, a.id).toBeDefined()

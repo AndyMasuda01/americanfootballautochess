@@ -62,6 +62,9 @@ export function buildPlayDiagram(coach: CoachState, side: Side, callId: string):
       } else if (a.kind === 'run') {
         const lane = runLane(s, a.gap === 'inside' ? 'inside' : 'outside')
         marks.push({ kind: 'run', uid: u.uid, points: [s, { x: losX, y: lane }, { x: losX + 8, y: lane }], label: a.gap === 'inside' ? 'Inside run' : 'Outside run' })
+      } else if (call.family === 'draw' && u.role === 'BACK') {
+        const qbAt = at(qb.uid)
+        marks.push({ kind: 'block', uid: u.uid, points: [s, { x: qbAt.x + 1.4, y: qbAt.y }] })
       } else if (a.kind === 'qb_draw') {
         const lane = runLane(s, 'draw')
         marks.push({ kind: 'run', uid: u.uid, points: [s, { x: s.x - 2, y: lane }, { x: losX + 8, y: lane }], label: 'QB draw' })

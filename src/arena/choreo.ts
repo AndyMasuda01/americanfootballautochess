@@ -152,15 +152,17 @@ export function buildTimeline(play: PlayResolution, opts: TimelineOptions): Play
   const rate = opts.rate ?? 1
   const presnap = (opts.firstPlay ? P.presnapMs : P.presnapTrimMs) / 1000
   const live = play.duration / rate
-  const whistle = P.whistleMs / 1000
   const highlight = isHighlight(play)
   const celebration = highlight && (play.touchdown || play.fumble || play.fgMade)
-  const celebrate = celebration ? (opts.reducedMotion ? 1.2 : P.celebrationMs / 1000) : 0
   const climax = climaxBeat(beatsFor(play))
   const replay =
     opts.replays && highlight && climax && !opts.reducedMotion
       ? { from: Math.max(0, climax.t - P.replayWindowS), to: Math.min(play.duration, climax.t + 0.6), rate: P.replayRate }
       : null
+  // A made kick cuts straight to the replay once it is through. The whistle and celebration would keep the ball on screen.
+  const cutToReplay = play.fgMade && replay !== null
+  const celebrate = cutToReplay ? 0 : celebration ? (opts.reducedMotion ? 1.2 : P.celebrationMs / 1000) : 0
+  const whistle = cutToReplay ? 0 : P.whistleMs / 1000
   const segments: PlayTimeline['segments'] = []
   let t = 0
   const push = (name: Segment, len: number) => {

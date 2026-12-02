@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ATHLETES } from '../../../src/data/athletes.ts'
 import { RULES } from '../../../src/data/rules.fixture.ts'
 
-const POSITIONS = new Set(['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'CB', 'S', 'K'])
+const POSITIONS = new Set(['QB', 'RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'CB', 'S', 'NB', 'K'])
 
 describe('athlete data', () => {
   it('meets MVP size and schema', () => {

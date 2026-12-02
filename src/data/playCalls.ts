@@ -70,8 +70,8 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     name: 'QB Draw',
     side: 'offense',
     family: 'draw',
-    description: 'Show pass, let the rush fly upfield, then the QB takes off straight ahead.',
-    counters: 'Lives on the rush getting upfield. He runs straight from where he takes the ball.',
+    description: 'Show pass, let the rush fly upfield. The back steps up to block the free man, then the QB takes off straight ahead.',
+    counters: 'Lives on the rush getting upfield, with the back picking up whoever comes free. The QB runs straight from where he takes the ball.',
     modifiers: { runBias: 0.05 },
     offenseAssignments: {
       WIDE: { kind: 'route', route: 'go' },
