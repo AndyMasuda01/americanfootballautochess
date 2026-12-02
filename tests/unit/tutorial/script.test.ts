@@ -63,6 +63,14 @@ describe('practice tutorial', () => {
     state = apply(state, { type: 'place', side: 'defense', instanceId: cb.instanceId, hex: { col: 0, row: 0 } })
     expect(currentTutorialStep(state)?.id).toBe('place-cb')
     state = apply(state, { type: 'place', side: 'defense', instanceId: cb.instanceId, hex: { col: 0, row: 2 } })
+    expect(currentTutorialStep(state)?.id).toBe('calls')
+    expect(gateTutorialAction(state, { type: 'ready' })).toBeNull()
+    expect(gateTutorialAction(state, { type: 'setCall', side: 'defense', playCallId: 'call_blitz_arena' })?.type).toBe('setCall')
+
+    state = apply(state, { type: 'setCall', side: 'defense', playCallId: 'call_blitz_arena' })
+    expect(currentTutorialStep(state)?.id).toBe('calls')
+    expect(currentTutorialStep(state)?.body).toMatch(/Switch to Offense/)
+    state = apply(state, { type: 'setCall', side: 'offense', playCallId: 'call_four_verts' })
     expect(currentTutorialStep(state)?.id).toBe('ready')
 
     const round = state.match.round
@@ -91,6 +99,10 @@ describe('practice tutorial', () => {
     state = apply(state, { type: 'buy', offerId: 'tutorial_cb_finn' })
     const cb = humanCoach(state).board.roster.find((r) => r.definitionId === 'cb_finn')!.instanceId
     state = apply(state, { type: 'place', side: 'defense', instanceId: cb, hex: { col: 0, row: 2 } })
+    state = apply(state, { type: 'setCall', side: 'defense', playCallId: 'call_man_double' })
+    state = apply(state, { type: 'setCall', side: 'offense', playCallId: 'call_mesh' })
+    expect(currentTutorialStep(state)?.id).toBe('calls')
+    state = apply(state, { type: 'setCall', side: 'offense', playCallId: 'call_qb_draw' })
     state = apply(state, { type: 'ready' })
     const round = state.match.round
     state = apply(state, { type: 'skipCombat', now: NOW })

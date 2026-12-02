@@ -38,7 +38,7 @@ export function TutorialCoach({ state }: { state: MatchControllerState }) {
   return (
     <>
       <Spotlight testId={step.spotlight} />
-      <div className="tutorial panel" data-testid="tutorial-coach">
+      <div className={`tutorial panel${step.id === 'calls' ? ' tutorial--aside' : ''}`} data-testid="tutorial-coach">
         <div className="tutorial__kicker">Practice</div>
         <h2>{step.title}</h2>
         <p>{step.body}</p>

@@ -24,7 +24,10 @@ export function tutorialShop(): ShopState {
   }
 }
 
-export type TutorialStepId = 'buy-qb' | 'place-qb' | 'bench-kicker' | 'place-cb' | 'ready' | 'watch'
+export type TutorialStepId = 'buy-qb' | 'place-qb' | 'bench-kicker' | 'place-cb' | 'calls' | 'ready' | 'watch'
+
+const START_OFFENSE_CALL = 'call_mesh'
+const START_DEFENSE_CALL = 'call_cover3'
 
 export type TutorialStep = {
   id: TutorialStepId
@@ -128,11 +131,24 @@ export function currentTutorialStep(state: MatchControllerState): TutorialStep |
       spotlight: !onDefense ? 'side-defense' : cb ? null : offerTestId(state, CORNER),
     }
   }
+  const coach = human(state)
+  const defenseCalled = coach.defensePlayCallId !== START_DEFENSE_CALL
+  const offenseCalled = coach.offensePlayCallId !== START_OFFENSE_CALL
+  if (state.phase === 'prep' && (!defenseCalled || !offenseCalled)) {
+    return {
+      id: 'calls',
+      title: defenseCalled ? 'Call the offense' : 'Call the defense',
+      body: defenseCalled
+        ? 'Switch to Offense and pick a play. Mesh is on now. Chip runs it from the pocket.'
+        : 'Pick a coverage. Cover 3 is on now. Each card shows the zones and what that call beats.',
+      spotlight: 'playcaller',
+    }
+  }
   if (state.phase === 'prep') {
     return {
       id: 'ready',
       title: 'Kick off',
-      body: 'Offense and defense each have a starter. Press Ready.',
+      body: 'Your lineup and calls are in. Press Ready.',
       spotlight: 'ready',
     }
   }
@@ -169,7 +185,8 @@ function allows(state: MatchControllerState, id: TutorialStepId, action: MatchAc
   if (id === 'place-qb') return !!qb && moves(action, qb.instanceId)
   if (id === 'bench-kicker') return isBuyOf(state, action, KICKER) || (!!kicker && moves(action, kicker.instanceId))
   if (id === 'place-cb') return action.type === 'setSide' || isBuyOf(state, action, CORNER) || (!!cb && moves(action, cb.instanceId))
-  if (id === 'ready') return action.type === 'ready' || action.type === 'setSide'
+  if (id === 'calls') return action.type === 'setCall' || action.type === 'setSide'
+  if (id === 'ready') return action.type === 'ready' || action.type === 'setSide' || action.type === 'setCall'
   if (id === 'watch') return action.type === 'seriesDone' || action.type === 'skipCombat'
   return false
 }

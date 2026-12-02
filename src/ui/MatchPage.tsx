@@ -17,7 +17,7 @@ import { PassiveOfferModal } from './hud/PassiveOffer.tsx'
 import { PlayCallChips, PlayCallerDrawer } from './hud/PlayCaller.tsx'
 import { ShopBar } from './hud/ShopBar.tsx'
 import { PauseMenu, ResultsModal, SettingsModal } from './Modals.tsx'
-import { gateTutorialAction } from '../tutorial/script.ts'
+import { currentTutorialStep, gateTutorialAction } from '../tutorial/script.ts'
 import { getUi, setUi, useUi } from './uiStore.ts'
 import { TutorialCoach, TutorialDone } from './hud/Tutorial.tsx'
 
@@ -165,6 +165,12 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
     if (state.phase === 'prep') saveMatch(state)
     if (state.phase === 'finished') clearSave()
   }, [state, online, tutorial])
+
+  const tutorialStep = tutorial ? currentTutorialStep(state)?.id : null
+  useEffect(() => {
+    if (tutorialStep === 'calls') setUi({ playCallerOpen: true })
+    else if (tutorial && tutorialStep === 'ready') setUi({ playCallerOpen: false })
+  }, [tutorial, tutorialStep])
 
   useEffect(() => {
     if (state.phase !== 'prep') setUi({ scoutingId: null, playCallerOpen: false, hover: null })
