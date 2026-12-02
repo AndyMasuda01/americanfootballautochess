@@ -271,6 +271,7 @@ describe('play resolver', () => {
 
   it('a good kick goes through the uprights and a miss falls outside them', () => {
     const ballR = 0.26
+    const paintedOuter = GOAL_POST.halfWidth + GOAL_POST.poleOutset + GOAL_POST.poleRadius
     const problems: string[] = []
     for (const fieldPosition of [58, 75, 92, 100]) {
       for (let s = 0; s < 12; s++) {
@@ -304,13 +305,13 @@ describe('play resolver', () => {
         if (res.fgMade) {
           if (offset + ballR >= GOAL_POST.halfWidth) problems.push(`make clips an upright (${offset.toFixed(2)} yd) from ${fieldPosition}`)
           if (crossing.z <= GOAL_POST.crossbar + ballR) problems.push(`make is under the crossbar (${crossing.z.toFixed(2)}) from ${fieldPosition}`)
-        } else if (offset - ballR <= GOAL_POST.halfWidth) {
-          problems.push(`miss is inside the posts (${offset.toFixed(2)} yd) from ${fieldPosition}`)
+        } else if (offset - 0.42 <= paintedOuter + 1) {
+          problems.push(`miss clips the upright (${offset.toFixed(2)} yd) from ${fieldPosition}`)
         }
         const landed = sampleBall(res.ball, endT)
         const landedOff = Math.abs(landed.y - FIELD_CENTER_Y)
         if (res.fgMade && landedOff + ballR >= GOAL_POST.halfWidth) problems.push(`make lands outside from ${fieldPosition}`)
-        if (!res.fgMade && landedOff - ballR <= GOAL_POST.halfWidth) problems.push(`miss lands inside from ${fieldPosition}`)
+        if (!res.fgMade && landedOff - 0.42 <= paintedOuter) problems.push(`miss lands inside from ${fieldPosition}`)
         if (res.fgMade) {
           const last = res.ball.at(-1)!
           const fg = res.actions.find((a) => a.kind === 'fg')

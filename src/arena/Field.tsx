@@ -161,9 +161,9 @@ function GoalPost({ fieldX, outward }: { fieldX: number; outward: 1 | -1 }) {
   // Sit the bar a little high and the uprights a little wide so the fat tubes don't eat the opening.
   const bar = GOAL_POST.crossbar + 0.55
   const top = bar + 13
-  const pole = 0.26
-  const left = pz - half - 0.08
-  const right = pz + half + 0.08
+  const pole = GOAL_POST.poleRadius
+  const left = pz - half - GOAL_POST.poleOutset
+  const right = pz + half + GOAL_POST.poleOutset
   const baseX = px + outward * 3.6
   const elbowY = 2.6
   return (

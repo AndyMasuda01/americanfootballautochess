@@ -1852,14 +1852,17 @@ function resolveFieldGoal(ctx: Ctx): Outcome {
   ctx.ball.push({ t: 0, x: c.x + 0.4, y: c.y, z: 0.4, holder: center.uid })
   ctx.ball.push(...ballFlight({ x: c.x + 0.4, y: c.y }, holderSpot, 0, 0.45, 0.2, 0.4, 0.4, 5))
   const kickT = 1.15
-  // Aim the landing past the uprights. A make stays between them the whole way; a miss is already wide at the crossbar and finishes wider.
+  // Aim the landing past the uprights. A make stays between them the whole way.
+  // A miss is already outside the painted upright at the crossbar, with daylight past the ball, and finishes wider.
   const endX = GOAL_POST.x + GOAL_POST.carry
   const z0 = 0.3
   const z1 = 0.45
   const fPost = (GOAL_POST.x - holderSpot.x) / (endX - holderSpot.x)
   const half = GOAL_POST.halfWidth
   const gap = 0.55
-  const endOffset = made ? (rng() - 0.5) * 2 * (half - gap) : (rng() < 0.5 ? -1 : 1) * ((half + gap + rng() * 3.5) / fPost)
+  const ballR = 0.42
+  const paintedOuter = half + GOAL_POST.poleOutset + GOAL_POST.poleRadius
+  const endOffset = made ? (rng() - 0.5) * 2 * (half - gap) : (rng() < 0.5 ? -1 : 1) * ((paintedOuter + ballR + 1.5 + rng() * 2.5) / fPost)
   const end: Vec = { x: endX, y: FIELD_CENTER_Y + endOffset }
   const flightT = 0.8 + distance / 40
   const base = z0 + (z1 - z0) * fPost

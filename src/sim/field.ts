@@ -19,6 +19,9 @@ export const GOAL_POST = {
   nearX: FIELD_MIN_X,
   /** Yards from the middle of the crossbar to either upright. */
   halfWidth: 18.5 / 2 / 3,
+  /** The painted tube is this far outside the true upright, then has this radius. A kick has to clear both. */
+  poleOutset: 0.08,
+  poleRadius: 0.26,
   /** Crossbar height in yards. */
   crossbar: 10 / 3,
   /** How far past the uprights a kick keeps traveling, so it can drop behind them. */

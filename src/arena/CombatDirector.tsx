@@ -19,7 +19,7 @@ import type { FxBus } from './fxBus.ts'
 import { ballVelocity, sampleBall, sampleTrack, trackVelocity } from './trackSample.ts'
 import { getUi, setUi } from '../ui/uiStore.ts'
 import { stingerColor } from './vfx/Stingers.tsx'
-import { groundClearance, LooseBall, type BallLane } from './ballPhysics.ts'
+import { BALL_RADII, groundClearance, LooseBall, type BallLane } from './ballPhysics.ts'
 import type { ClipName } from './athlete/clips.ts'
 
 /** Scorebug denominator. The longest a series can run, so "Play 1/1" cannot spoil a score or turnover. */
@@ -46,8 +46,10 @@ function kickLane(fieldY: number): BallLane {
   const edge = 0.35
   const offset = fieldY - FIELD_CENTER_Y
   if (Math.abs(offset) < half) return { minX: postX + 0.15, minZ: -(half - edge), maxZ: half - edge }
-  if (offset >= 0) return { minX: postX + 0.15, minZ: half + edge, maxZ: 30 }
-  return { minX: postX + 0.15, minZ: -30, maxZ: -(half + edge) }
+  // A miss stays outside the painted upright. A bounce is not allowed to hop back through the goal.
+  const clear = half + GOAL_POST.poleOutset + GOAL_POST.poleRadius + BALL_RADII.long + edge
+  if (offset >= 0) return { minX: postX + 0.15, minZ: clear, maxZ: 40 }
+  return { minX: postX + 0.15, minZ: -40, maxZ: -clear }
 }
 
 export type CombatInfo = {
