@@ -4,7 +4,7 @@ import type { ClientMessage, PrepCommand } from './protocol.ts'
 import { PROTOCOL_VERSION, partyHost } from './protocol.ts'
 import type { WireError, WireSnapshot } from './authority.ts'
 
-const SERVER_COMMANDS = new Set<PrepCommand['type']>(['buy', 'sell', 'reroll', 'buyXp', 'toggleLock', 'lockOffer', 'place', 'unplace', 'setCall', 'ready', 'pickPassive'])
+const SERVER_COMMANDS = new Set<PrepCommand['type']>(['buy', 'sell', 'reroll', 'buyXp', 'toggleLock', 'lockOffer', 'place', 'unplace', 'bench', 'setCall', 'ready', 'pickPassive'])
 
 export function isServerCommand(action: { type: string }): action is PrepCommand {
   return SERVER_COMMANDS.has(action.type as PrepCommand['type'])

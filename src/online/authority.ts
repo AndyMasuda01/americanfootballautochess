@@ -10,6 +10,7 @@ import {
   setPlayCall,
   toggleLock,
   toggleOfferLock,
+  arrangeBench,
   unplaceAthlete,
   PASSIVE_PICK_MS,
 } from '../app/matchController.ts'
@@ -54,7 +55,7 @@ export type Outbound = { to: string; msg: WireSnapshot | WireError; kick?: boole
 type Seat = { token: string; name: string; coachId: string | null; connId: string | null }
 type Conn = { token: string | null; hits: number[] }
 
-const PREP_TYPES = new Set<PrepCommand['type']>(['buy', 'sell', 'reroll', 'buyXp', 'toggleLock', 'lockOffer', 'place', 'unplace', 'setCall', 'ready', 'pickPassive'])
+const PREP_TYPES = new Set<PrepCommand['type']>(['buy', 'sell', 'reroll', 'buyXp', 'toggleLock', 'lockOffer', 'place', 'unplace', 'bench', 'setCall', 'ready', 'pickPassive'])
 
 function shopSeed(match: MatchState, coachIndex: number): number {
   return (match.matchSeed * 7 + match.round * 7919 + 13 + coachIndex * 9973) >>> 0
@@ -250,6 +251,7 @@ export class OnlineRoom {
     else if (action.type === 'lockOffer') next = toggleOfferLock(before, action.offerId)
     else if (action.type === 'place') next = placeAthlete(before, action.side, action.instanceId, action.hex)
     else if (action.type === 'unplace') next = unplaceAthlete(before, action.side, action.instanceId)
+    else if (action.type === 'bench') next = arrangeBench(before, action.side, action.instanceId, action.slot)
     else if (action.type === 'setCall') next = setPlayCall(before, action.side, action.playCallId)
     else if (action.type === 'pickPassive') next = choosePassive(before, action.id)
     this.match = next.match
@@ -440,6 +442,9 @@ export class OnlineRoom {
       return (action.side === 'offense' || action.side === 'defense') && !!hex && Number.isInteger(hex.col) && Number.isInteger(hex.row) && typeof action.instanceId === 'string'
     }
     if (action.type === 'unplace') return (action.side === 'offense' || action.side === 'defense') && typeof action.instanceId === 'string'
+    if (action.type === 'bench') {
+      return (action.side === 'offense' || action.side === 'defense') && typeof action.instanceId === 'string' && Number.isInteger(action.slot)
+    }
     if (action.type === 'buy' || action.type === 'sell' || action.type === 'lockOffer' || action.type === 'pickPassive' || action.type === 'setCall') {
       const id = 'offerId' in action ? action.offerId : 'instanceId' in action ? action.instanceId : 'id' in action ? action.id : action.playCallId
       return typeof id === 'string' && id.length > 0 && id.length < 80

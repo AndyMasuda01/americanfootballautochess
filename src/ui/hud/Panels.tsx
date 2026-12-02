@@ -5,7 +5,7 @@ import type { MatchAction } from '../../app/matchReducer.ts'
 import { updateSettings, useSettings, type PlaybackSpeed } from '../../app/settings.ts'
 import type { CombatInfo } from '../../arena/CombatDirector.tsx'
 import { RULES } from '../../data/rules.fixture.ts'
-import { HUMAN_TEAM, teamFor, type Team } from '../../data/teams.ts'
+import { teamFor, type Team } from '../../data/teams.ts'
 import { placedCount } from '../../sim/formation.ts'
 import { boardCap, offeringForRound, passiveTotals, quarterLabel } from '../../sim/passives.ts'
 import { schemeStatuses } from '../../sim/schemes.ts'
@@ -116,7 +116,7 @@ function PlayerRow({ coach, state, humanOpp, scouting }: { coach: MatchControlle
       aria-disabled={state.phase !== 'prep'}
       onClick={() => state.phase === 'prep' && setUi({ scoutingId: me || scouting === coach.id ? null : coach.id })}
     >
-      <span className="player__avatar" style={teamStyle(teamFor(coach.id, state.humanId))}>
+      <span className="player__avatar" style={teamStyle(teamFor(coach.id, state.humanId, state.match.matchSeed))}>
         {coach.displayName.replace(/^Coach\s+/, '').slice(0, 2).toUpperCase()}
       </span>
       <span>
@@ -212,16 +212,16 @@ export function Synergies({ coach, side }: { coach: CoachState; side: Side }) {
 
 const SPEEDS: PlaybackSpeed[] = [1, 2, 4]
 
-type CombatHudProps = { info: CombatInfo | null; score: { you: number; opp: number } | null; opponentTeam: Team | null; dispatch: (a: MatchAction) => void }
+type CombatHudProps = { info: CombatInfo | null; score: { you: number; opp: number } | null; yourTeam: Team; opponentTeam: Team | null; dispatch: (a: MatchAction) => void }
 
-export function CombatHud({ info, score, opponentTeam, dispatch }: CombatHudProps) {
+export function CombatHud({ info, score, yourTeam, opponentTeam, dispatch }: CombatHudProps) {
   const settings = useSettings()
   if (!info || !score || !opponentTeam) return null
   const humanOff = info.step === 'human-offense'
   const offenseScore = humanOff ? score.you : score.opp
   const defenseScore = humanOff ? score.opp : score.you
-  const offenseColor = teamStyle(humanOff ? HUMAN_TEAM : opponentTeam)
-  const defenseColor = teamStyle(humanOff ? opponentTeam : HUMAN_TEAM)
+  const offenseColor = teamStyle(humanOff ? yourTeam : opponentTeam)
+  const defenseColor = teamStyle(humanOff ? opponentTeam : yourTeam)
   const ord = ['', '1st', '2nd', '3rd', '4th'][info.down] ?? `${info.down}th`
   const ballOn = info.ballOn <= 50 ? `OWN ${Math.round(info.ballOn)}` : `OPP ${Math.round(100 - info.ballOn)}`
   return (

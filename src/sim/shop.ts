@@ -213,9 +213,10 @@ export function sellInstance(
   delete offense[instanceId]
   delete defense[instanceId]
   const roster = coach.board.roster.filter((r) => r.instanceId !== instanceId)
+  const benchSlots = coach.board.benchSlots?.map((id) => (id === instanceId ? null : id))
   const copies = copiesInStar(inst.stars)
   return {
-    coach: { ...coach, gold: coach.gold + refund, board: { roster, offense, defense } },
+    coach: { ...coach, gold: coach.gold + refund, board: { roster, offense, defense, ...(benchSlots ? { benchSlots } : {}) } },
     pool: { ...pool, [inst.definitionId]: (pool[inst.definitionId] ?? 0) + copies },
     refund,
   }

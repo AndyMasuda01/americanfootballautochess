@@ -61,7 +61,8 @@ export function mergeAll(coach: CoachState): { coach: CoachState; merges: MergeE
     const roster = board.roster
       .filter((r) => !otherIds.has(r.instanceId))
       .map((r) => (r.instanceId === keeper.instanceId ? { ...r, stars } : r))
-    board = { roster, offense, defense }
+    const benchSlots = board.benchSlots?.map((id) => (id && otherIds.has(id) ? null : id))
+    board = { roster, offense, defense, ...(benchSlots ? { benchSlots } : {}) }
     merges.push({ definitionId: keeper.definitionId, stars, instanceId: keeper.instanceId })
   }
 

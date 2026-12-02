@@ -10,7 +10,7 @@ import type { CombatInfo } from '../arena/CombatDirector.tsx'
 import { FxBus } from '../arena/fxBus.ts'
 import type { ScoreboardData } from '../arena/Stadium.tsx'
 import { playSound, stopCrowd } from '../audio/sfx.ts'
-import { HUMAN_TEAM, teamFor } from '../data/teams.ts'
+import { teamFor } from '../data/teams.ts'
 import { AthleteTooltip } from './AthleteTooltip.tsx'
 import { CombatHud, CombatLog, PlayerList, Synergies, TipCard, TopBar } from './hud/Panels.tsx'
 import { PassiveOfferModal } from './hud/PassiveOffer.tsx'
@@ -219,7 +219,8 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
   }, [dispatch])
 
   const opponentName = state.combat?.opponentName ?? ''
-  const opponentTeam = state.combat ? teamFor(state.combat.opponentId, state.humanId) : null
+  const yourTeam = teamFor(state.humanId, state.humanId, state.match.matchSeed)
+  const opponentTeam = state.combat ? teamFor(state.combat.opponentId, state.humanId, state.match.matchSeed) : null
   const liveScore = useMemo(() => (combatInfo && state.combat ? liveRoundScore(state.combat, combatInfo.step, combatInfo.points) : null), [combatInfo, state.combat])
   const scoreboard = useMemo<ScoreboardData>(() => {
     if (combatInfo && liveScore && opponentTeam) {
@@ -227,7 +228,7 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
       return {
         home: human.displayName,
         away: opponentName,
-        homeColor: HUMAN_TEAM.label,
+        homeColor: yourTeam.label,
         awayColor: opponentTeam.label,
         homeScore: liveScore.you,
         awayScore: liveScore.opp,
@@ -238,14 +239,14 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
     return {
       home: human.displayName,
       away: 'LOBBY',
-      homeColor: HUMAN_TEAM.label,
+      homeColor: yourTeam.label,
       awayColor: '#cfcfe0',
       homeScore: human.hp,
       awayScore: state.match.round,
       down: 'HP • ROUND',
       clock: state.phase === 'prep' ? 'PREP' : '',
     }
-  }, [combatInfo, liveScore, opponentTeam, human, opponentName, state.match.round, state.phase])
+  }, [combatInfo, liveScore, opponentTeam, yourTeam, human, opponentName, state.match.round, state.phase])
 
   const leave = () => {
     setUi({ paused: false })
@@ -284,7 +285,7 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
         )}
         {inPrep && state.passiveOffer && !paused && !settingsOpen && <PassiveOfferModal offer={state.passiveOffer} owned={human.passives} dispatch={dispatch} />}
         <PlayerList state={state} opponentId={null} hidden={state.phase === 'combat'} />
-        {state.phase === 'combat' && <CombatHud info={combatInfo} score={liveScore} opponentTeam={opponentTeam} dispatch={dispatch} />}
+        {state.phase === 'combat' && <CombatHud info={combatInfo} score={liveScore} yourTeam={yourTeam} opponentTeam={opponentTeam} dispatch={dispatch} />}
         {inPrep && !playCallerOpen && <CombatLog log={state.log} />}
         <AthleteTooltip coaches={state.match.coaches} side={state.placementSide} units={combatInfo?.units} />
       </div>

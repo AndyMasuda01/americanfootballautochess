@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { arrangeBoards, pickPlayCalls, runPrepPhase } from '../../../src/ai/standardAi.ts'
 import { ATHLETE_BY_ID, ATHLETES } from '../../../src/data/athletes.ts'
 import { RULES } from '../../../src/data/rules.fixture.ts'
-import { benchOf, dedupeRoster, placeOnHex, removeFromSide, uniqueInstanceId, validateBoard } from '../../../src/sim/formation.ts'
+import { benchLayout, benchOf, dedupeRoster, dropOnBench, placeOnHex, removeFromSide, uniqueInstanceId, validateBoard } from '../../../src/sim/formation.ts'
 import { allHexes, BOARD_COLS, BOARD_ROWS, fitScale, hexNeighbors, roleFit, roleForHex } from '../../../src/sim/hex.ts'
 import { buyXp, gainXp, shopOddsForLevel } from '../../../src/sim/leveling.ts'
 import { buildLineup } from '../../../src/sim/lineup.ts'
@@ -71,6 +71,31 @@ describe('hex board', () => {
     expect(benchOf(c.board)).toHaveLength(0)
     c = ok(removeFromSide(c, 'defense', 'c_cb_finn_0'))
     expect(benchOf(c.board)).toHaveLength(1)
+  })
+
+  it('rearranges bench pads and keeps the empty one', () => {
+    let c = coachWith(['qb_eli', 'rb_june', 'wr_ace'])
+    c = ok(dropOnBench(c, 'offense', 'c_qb_eli_0', 4))
+    expect(c.board.benchSlots?.[0]).toBeNull()
+    expect(c.board.benchSlots?.[4]).toBe('c_qb_eli_0')
+    expect(benchOf(c.board).map((b) => b.instanceId)).toEqual(['c_rb_june_1', 'c_wr_ace_2', 'c_qb_eli_0'])
+    c = ok(dropOnBench(c, 'offense', 'c_wr_ace_2', 1))
+    expect(benchOf(c.board).map((b) => b.instanceId)).toEqual(['c_wr_ace_2', 'c_rb_june_1', 'c_qb_eli_0'])
+    c = {
+      ...c,
+      board: { ...c.board, roster: [...c.board.roster, { instanceId: 'new', definitionId: 'te_ivy', stars: 1 }] },
+    }
+    expect(benchLayout(c.board)[0]).toBe('new')
+  })
+
+  it('swaps a fielded athlete with the bench pad they are dropped on', () => {
+    let c = coachWith(['qb_eli', 'rb_june'])
+    c = ok(placeOnHex(c, 'offense', 'c_qb_eli_0', { col: 3, row: 1 }))
+    c = ok(dropOnBench(c, 'offense', 'c_qb_eli_0', 1))
+    expect(c.board.offense['c_rb_june_1']).toEqual({ col: 3, row: 1 })
+    expect(c.board.offense['c_qb_eli_0']).toBeUndefined()
+    expect(benchOf(c.board).map((b) => b.instanceId)).toEqual(['c_qb_eli_0'])
+    expect(dropOnBench(c, 'offense', 'c_qb_eli_0', 99)).toEqual({ error: 'invalid_slot' })
   })
 
   it('moving onto an occupied hex swaps', () => {

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useReducer, useRef } from 'react'
 import * as THREE from 'three'
 import type { TeamColors } from '../data/athleteLooks.ts'
 import { RULES } from '../data/rules.fixture.ts'
-import { benchOf, instanceAt } from '../sim/formation.ts'
+import { benchLayout, instanceAt } from '../sim/formation.ts'
 import { allHexes, fitLabel, hexesForRole, ROLE_LABELS, roleFit, roleForHex } from '../sim/hex.ts'
 import { boardCap, passiveTotals } from '../sim/passives.ts'
 import { buildLineup } from '../sim/lineup.ts'
@@ -31,6 +31,7 @@ export const ROLE_COLORS: Record<Role, string> = {
 export type PrepActions = {
   place(side: Side, instanceId: string, hex: Hex): void
   unplace(side: Side, instanceId: string): void
+  bench(side: Side, instanceId: string, slot: number): void
   select(instanceId: string | null): void
   sell(instanceId: string): void
 }
@@ -232,8 +233,9 @@ export function PrepBoard({
   const drag = useRef<DragState | null>(null)
   const { gl, camera } = useThree()
   const hoverHex = useRef<Hex | null>(null)
+  const hoverSlot = useRef<number | null>(null)
   const [, force] = useReducer((n: number) => n + 1, 0)
-  const bench = benchOf(coach.board)
+  const layout = benchLayout(coach.board)
   const placed = Object.entries(coach.board[side])
   const cap = boardCap(coach)
   const full = placed.length >= cap
@@ -241,12 +243,13 @@ export function PrepBoard({
 
   const targets = new Map<string, [number, number]>()
   for (const [id, hex] of placed) targets.set(id, boardPoint(hex, mirrored))
-  bench.forEach((b, i) => {
+  layout.forEach((id, i) => {
+    if (!id) return
     const [x, z] = benchSlotToWorld(i)
-    targets.set(b.instanceId, mirrored ? mirrorBoardPoint(x, z) : [x, z])
+    targets.set(id, mirrored ? mirrorBoardPoint(x, z) : [x, z])
   })
   // Athletes on the other side's board only are not shown on this board.
-  const visible = [...placed.map(([id]) => id), ...bench.map((b) => b.instanceId)]
+  const visible = [...placed.map(([id]) => id), ...layout.filter((id): id is string => id !== null)]
 
   const onDown = (e: ThreeEvent<PointerEvent>, id: string) => {
     e.stopPropagation()
@@ -275,8 +278,10 @@ export function PrepBoard({
       ray.setFromCamera(ndc, camera)
       if (ray.ray.intersectPlane(plane, hit)) d.world.copy(hit)
       const nh = nearestHex(hit.x, hit.z)
-      const changed = (nh?.col ?? -1) !== (hoverHex.current?.col ?? -1) || (nh?.row ?? -1) !== (hoverHex.current?.row ?? -1)
+      const ns = nearestBenchSlot(hit.x, hit.z)
+      const changed = (nh?.col ?? -1) !== (hoverHex.current?.col ?? -1) || (nh?.row ?? -1) !== (hoverHex.current?.row ?? -1) || ns !== hoverSlot.current
       hoverHex.current = nh
+      hoverSlot.current = ns
       const overShop = !!document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-shop-drop]')
       if (overShop !== getUi().overShop) setUi({ overShop })
       if (changed) force()
@@ -292,17 +297,19 @@ export function PrepBoard({
       }
       setUi({ dragging: null, overShop: false })
       hoverHex.current = null
+      hoverSlot.current = null
       force()
       if (document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-shop-drop]')) {
         actions.sell(d.id)
         return
       }
-      const nh = nearestHex(d.world.x, d.world.z)
-      if (nh) {
-        actions.place(side, d.id, nh)
+      const slot = nearestBenchSlot(d.world.x, d.world.z)
+      if (slot !== null) {
+        actions.bench(side, d.id, slot)
         return
       }
-      if (d.from === 'board' && nearestBenchSlot(d.world.x, d.world.z) !== null) actions.unplace(side, d.id)
+      const nh = nearestHex(d.world.x, d.world.z)
+      if (nh) actions.place(side, d.id, nh)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -355,10 +362,11 @@ export function PrepBoard({
       {Array.from({ length: RULES.benchSize }, (_, i) => {
         const [bx, bz] = benchSlotToWorld(i)
         const [x, z] = mirrored ? mirrorBoardPoint(bx, bz) : [bx, bz]
+        const hot = dragId !== null && hoverSlot.current === i
         return (
           <mesh key={i} position={[x, 0.06, z]} rotation-x={-Math.PI / 2} name={`bench-${i}`}>
             <circleGeometry args={[1.25, 24]} />
-            <meshBasicMaterial color="#1b1830" transparent opacity={0.55} depthWrite={false} />
+            <meshBasicMaterial color={hot ? '#ffe066' : '#1b1830'} transparent opacity={hot ? 0.9 : 0.55} depthWrite={false} />
           </mesh>
         )
       })}

@@ -6,7 +6,7 @@ import * as THREE from 'three'
 import type { MatchControllerState } from '../app/matchController.ts'
 import type { MatchAction } from '../app/matchReducer.ts'
 import { initialQuality, QUALITY_PRESETS, useSettings, type QualityLevel } from '../app/settings.ts'
-import { HUMAN_TEAM, matchupKits, teamFor } from '../data/teams.ts'
+import { fieldKits, teamFor } from '../data/teams.ts'
 import type { Hex, Side } from '../sim/types.ts'
 import { useUi } from '../ui/uiStore.ts'
 import { makeCameraIntent, CameraRig, type CameraIntent } from './CameraRig.tsx'
@@ -42,7 +42,7 @@ declare global {
 }
 
 const QUALITY_ORDER: QualityLevel[] = ['low', 'medium', 'high']
-const LEAGUE_END = { name: 'GFL', color: HUMAN_TEAM.endZone }
+const LEAGUE_NAME = 'GFL'
 
 /** Projects board positions to client pixels so e2e tests can drag athletes onto exact hexes. */
 function TestHooks() {
@@ -103,6 +103,7 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
     () => ({
       place: (s, instanceId, hex) => dispatch({ type: 'place', side: s, instanceId, hex }),
       unplace: (s, instanceId) => dispatch({ type: 'unplace', side: s, instanceId }),
+      bench: (s, instanceId, slot) => dispatch({ type: 'bench', side: s, instanceId, slot }),
       select: (instanceId) => dispatch({ type: 'select', instanceId }),
       sell: (instanceId) => dispatch({ type: 'sell', instanceId }),
     }),
@@ -110,11 +111,14 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
   )
 
   const combat = state.phase === 'combat' ? state.combat : null
-  const oppTeam = combat ? teamFor(combat.opponentId, human.id) : null
-  const kits = oppTeam ? matchupKits(HUMAN_TEAM, oppTeam) : null
-  const humanEnd = { name: human.displayName, color: HUMAN_TEAM.endZone }
+  const seed = state.match.matchSeed
+  const yourTeam = teamFor(human.id, human.id, seed)
+  const oppTeam = combat ? teamFor(combat.opponentId, human.id, seed) : null
+  const kits = combat && oppTeam ? fieldKits(human.id, combat.opponentId, human.id, seed) : null
+  const humanEnd = { name: human.displayName, color: yourTeam.endZone }
   const oppEnd = combat && oppTeam ? { name: combat.opponentName, color: oppTeam.endZone } : null
-  const [ownEnd, goalEnd] = oppEnd ? (combat!.step === 'human-offense' ? [humanEnd, oppEnd] : [oppEnd, humanEnd]) : [LEAGUE_END, LEAGUE_END]
+  const leagueEnd = { name: LEAGUE_NAME, color: yourTeam.endZone }
+  const [ownEnd, goalEnd] = oppEnd ? (combat!.step === 'human-offense' ? [humanEnd, oppEnd] : [oppEnd, humanEnd]) : [leagueEnd, leagueEnd]
 
   return (
     <Canvas
@@ -139,7 +143,7 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
       />
 
       <Field homeName={ownEnd.name} homeColor={ownEnd.color} awayName={goalEnd.name} awayColor={goalEnd.color} />
-      <Stadium crowdDensity={preset.crowdDensity} excite={excite} scoreboard={scoreboard} homeFans={HUMAN_TEAM.fans} awayFans={oppTeam?.fans} />
+      <Stadium crowdDensity={preset.crowdDensity} excite={excite} scoreboard={scoreboard} homeFans={yourTeam.fans} awayFans={oppTeam?.fans} />
       <CameraRig intent={camera} bus={bus} />
 
       {state.phase !== 'combat' && <PrepCamera intent={camera} />}
@@ -150,7 +154,7 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
           side={side}
           selectedId={boardCoach === human ? state.selectedId : null}
           actions={actions}
-          team={teamFor(boardCoach.id, human.id).home}
+          team={teamFor(boardCoach.id, human.id, seed).home}
           outlines={preset.outlines}
           readOnly={state.phase !== 'prep' || boardCoach !== human}
           mirrored={boardCoach !== human}

@@ -2,7 +2,7 @@ import { initMatch, runAiPassives, runAiPrep } from '../ai/headlessMatch.ts'
 import { ATHLETE_BY_ID } from '../data/athletes.ts'
 import { PASSIVE_BY_ID } from '../data/passives.ts'
 import { RULES } from '../data/rules.fixture.ts'
-import { placeOnHex, removeFromSide } from '../sim/formation.ts'
+import { dropOnBench, placeOnHex, removeFromSide } from '../sim/formation.ts'
 import { boardCap, offerSeed, offeringForRound, pickPassive, rollOffer, type PassiveOffer } from '../sim/passives.ts'
 import { buyXp as buyXpOp } from '../sim/leveling.ts'
 import {
@@ -343,6 +343,13 @@ export function placeAthlete(state: MatchControllerState, side: Side, instanceId
 export function unplaceAthlete(state: MatchControllerState, side: Side, instanceId: string): MatchControllerState {
   if (state.phase !== 'prep') return state
   const res = removeFromSide(humanCoach(state), side, instanceId)
+  if ('error' in res) return { ...state, message: res.error === 'bench_full' ? 'Bench is full.' : '' }
+  return { ...withHuman(state, res), message: '' }
+}
+
+export function arrangeBench(state: MatchControllerState, side: Side, instanceId: string, slot: number): MatchControllerState {
+  if (state.phase !== 'prep') return state
+  const res = dropOnBench(humanCoach(state), side, instanceId, slot)
   if ('error' in res) return { ...state, message: res.error === 'bench_full' ? 'Bench is full.' : '' }
   return { ...withHuman(state, res), message: '' }
 }

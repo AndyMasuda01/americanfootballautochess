@@ -19,6 +19,7 @@ import {
   tick,
   toggleLock,
   toggleOfferLock,
+  arrangeBench,
   unplaceAthlete,
   type MatchControllerState,
   type TestFlags,
@@ -37,6 +38,7 @@ export type MatchAction =
   | { type: 'setSide'; side: Side }
   | { type: 'place'; side: Side; instanceId: string; hex: Hex }
   | { type: 'unplace'; side: Side; instanceId: string }
+  | { type: 'bench'; side: Side; instanceId: string; slot: number }
   | { type: 'setCall'; side: Side; playCallId: string }
   | { type: 'ready' }
   | { type: 'pickPassive'; id: string }
@@ -74,6 +76,8 @@ export function matchReducer(state: MatchControllerState, action: MatchAction): 
       return placeAthlete(state, action.side, action.instanceId, action.hex)
     case 'unplace':
       return unplaceAthlete(state, action.side, action.instanceId)
+    case 'bench':
+      return arrangeBench(state, action.side, action.instanceId, action.slot)
     case 'setCall':
       return setPlayCall(state, action.side, action.playCallId)
     case 'ready':

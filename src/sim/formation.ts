@@ -11,9 +11,13 @@ export function isPlaced(board: BoardState, instanceId: string): boolean {
   return instanceId in board.offense || instanceId in board.defense
 }
 
-/** Bench = owned athletes not placed on either board. */
+/** Bench athletes in pad order, skipping empty pads. */
 export function benchOf(board: BoardState): AthleteInstance[] {
-  return board.roster.filter((r) => !isPlaced(board, r.instanceId))
+  const byId = new Map(board.roster.map((r) => [r.instanceId, r]))
+  return benchLayout(board).flatMap((id) => {
+    const inst = id ? byId.get(id) : undefined
+    return inst ? [inst] : []
+  })
 }
 
 export function placedCount(board: BoardState, side: Side): number {
@@ -68,7 +72,32 @@ export function placedInstances(board: BoardState, side: Side): { inst: AthleteI
   return out
 }
 
-export type PlacementError = 'not_in_roster' | 'invalid_hex' | 'board_full' | 'bench_full' | 'not_placed'
+export type PlacementError = 'not_in_roster' | 'invalid_hex' | 'invalid_slot' | 'board_full' | 'bench_full' | 'not_placed'
+
+/** Nine pads. Saved slots win; anyone new fills the first open pad, in roster order. */
+export function benchLayout(board: BoardState): (string | null)[] {
+  const slots: (string | null)[] = Array.from({ length: RULES.benchSize }, () => null)
+  const benched = new Set(board.roster.filter((r) => !isPlaced(board, r.instanceId)).map((r) => r.instanceId))
+  const used = new Set<string>()
+  board.benchSlots?.forEach((id, i) => {
+    if (i < RULES.benchSize && id && benched.has(id) && !used.has(id)) {
+      slots[i] = id
+      used.add(id)
+    }
+  })
+  for (const id of benched) {
+    if (used.has(id)) continue
+    const hole = slots.indexOf(null)
+    if (hole < 0) break
+    slots[hole] = id
+    used.add(id)
+  }
+  return slots
+}
+
+function rememberBench(board: BoardState, slots: (string | null)[]): BoardState {
+  return { ...board, benchSlots: slots }
+}
 
 /**
  * Place (or move) an athlete onto a hex. Two-way: the same athlete may also sit on the other side's board.
@@ -90,14 +119,61 @@ export function placeOnHex(coach: CoachState, side: Side, instanceId: string, he
     return { ...coach, board: { ...coach.board, [side]: sideMap } }
   }
 
-  if (occupant) {
-    delete sideMap[occupant]
-  } else if (Object.keys(sideMap).length >= boardCap(coach)) {
-    return { error: 'board_full' }
-  }
+  const slots = benchLayout(coach.board)
+  const from = slots.indexOf(instanceId)
+  if (occupant) delete sideMap[occupant]
+  else if (Object.keys(sideMap).length >= boardCap(coach)) return { error: 'board_full' }
+
   sideMap[instanceId] = { ...hex }
-  const next: CoachState = { ...coach, board: { ...coach.board, [side]: sideMap } }
+  let board: BoardState = { ...coach.board, [side]: sideMap }
+  if (from >= 0) {
+    slots[from] = occupant && !(occupant in coach.board[side === 'offense' ? 'defense' : 'offense']) ? occupant : null
+    board = rememberBench(board, slots)
+  }
+  const next: CoachState = { ...coach, board }
   if (occupant && benchOf(next.board).length > RULES.benchSize) return { error: 'bench_full' }
+  return next
+}
+
+/**
+ * Drop onto a bench pad. An empty pad keeps the gap. An occupied pad swaps.
+ * A board athlete dropped on a pad leaves the field; if someone sat there, that athlete takes the hex.
+ */
+export function dropOnBench(coach: CoachState, side: Side, instanceId: string, slot: number): CoachState | { error: PlacementError } {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= RULES.benchSize) return { error: 'invalid_slot' }
+  if (!findInstance(coach.board, instanceId)) return { error: 'not_in_roster' }
+
+  const other: Side = side === 'offense' ? 'defense' : 'offense'
+  const onThisSide = instanceId in coach.board[side]
+  if (!onThisSide && instanceId in coach.board[other]) return { error: 'not_placed' }
+
+  const slots = benchLayout(coach.board)
+  const occupant = slots[slot] ?? null
+  if (occupant === instanceId) return coach
+
+  if (!onThisSide) {
+    const from = slots.indexOf(instanceId)
+    if (from < 0) return { error: 'not_in_roster' }
+    slots[from] = occupant
+    slots[slot] = instanceId
+    return { ...coach, board: rememberBench(coach.board, slots) }
+  }
+
+  const hex = coach.board[side][instanceId]!
+  const sideMap = { ...coach.board[side] }
+  delete sideMap[instanceId]
+  const stillFielded = instanceId in coach.board[other]
+  if (stillFielded) {
+    if (!occupant) return { ...coach, board: { ...coach.board, [side]: sideMap } }
+    sideMap[occupant] = hex
+    slots[slot] = null
+    return { ...coach, board: rememberBench({ ...coach.board, [side]: sideMap }, slots) }
+  }
+
+  if (occupant) sideMap[occupant] = hex
+  slots[slot] = instanceId
+  const next: CoachState = { ...coach, board: rememberBench({ ...coach.board, [side]: sideMap }, slots) }
+  if (benchOf(next.board).length > RULES.benchSize) return { error: 'bench_full' }
   return next
 }
 

@@ -1,3 +1,4 @@
+import { createRng, shuffleInPlace } from '../sim/rng.ts'
 import type { TeamColors } from './athleteLooks.ts'
 
 /** A coach's franchise colors: the home kit, a white away kit, and the HUD colors that go with them. */
@@ -54,12 +55,63 @@ function hash(s: string): number {
   return h >>> 0
 }
 
-/** Ghost boards wear the colors of the coach they copy. */
-export function teamFor(coachId: string, humanId: string): Team {
-  const id = coachId.startsWith('ghost_') ? coachId.slice('ghost_'.length) : coachId
+const palettes = new Map<number, Team[]>()
+
+/** One shuffle per match, so every client in the lobby deals the same franchise to the same seat. */
+function paletteFor(matchSeed: number): readonly Team[] {
+  const key = matchSeed >>> 0
+  let dealt = palettes.get(key)
+  if (!dealt) {
+    dealt = [...AI_TEAMS]
+    shuffleInPlace(createRng(key ^ 0xa11ce), dealt)
+    palettes.set(key, dealt)
+  }
+  return dealt
+}
+
+function bareId(coachId: string): string {
+  return coachId.startsWith('ghost_') ? coachId.slice('ghost_'.length) : coachId
+}
+
+/** Online seats are `p0`, `p1`, … A solo coach stays Royal Blue. */
+function onlineLobby(humanId: string): boolean {
+  return /^p\d+$/.test(humanId)
+}
+
+function seatIndex(coachId: string): number | null {
+  const slot = /^(?:ai_|p)(\d+)$/.exec(bareId(coachId))
+  return slot ? Number(slot[1]) : null
+}
+
+/**
+ * Franchise for a coach. Solo play keeps you in Royal Blue and AI coaches on their fixed slots.
+ * An online lobby deals the franchises from the match seed: the same seat is the same color on every screen, including your own.
+ */
+export function teamFor(coachId: string, humanId: string, matchSeed = 0): Team {
+  const id = bareId(coachId)
+  if (onlineLobby(humanId)) {
+    const seat = seatIndex(id)
+    if (seat !== null) return paletteFor(matchSeed)[seat % AI_TEAMS.length]!
+  }
   if (id === humanId) return HUMAN_TEAM
   const slot = /^ai_(\d+)$/.exec(id)
   return AI_TEAMS[(slot ? Number(slot[1]) : hash(id)) % AI_TEAMS.length]!
+}
+
+/**
+ * Jerseys for a game. Solo: you wear home, and a clashing opponent wears white.
+ * Online: both clients use the same rule, so a coach's jersey does not depend on whose screen it is.
+ * When the two franchises clash, the higher seat wears white.
+ */
+export function fieldKits(youId: string, oppId: string, humanId: string, matchSeed = 0): { you: TeamColors; opp: TeamColors } {
+  const you = teamFor(youId, humanId, matchSeed)
+  const opp = teamFor(oppId, humanId, matchSeed)
+  if (!onlineLobby(humanId)) return matchupKits(you, opp)
+  if (!jerseysClash(you.home.primary, opp.home.primary)) return { you: you.home, opp: opp.home }
+  const youSeat = seatIndex(youId) ?? 0
+  const oppSeat = seatIndex(oppId) ?? 0
+  if (youSeat > oppSeat) return { you: you.away, opp: opp.home }
+  return { you: you.home, opp: opp.away }
 }
 
 function rgb(hex: string): [number, number, number] {

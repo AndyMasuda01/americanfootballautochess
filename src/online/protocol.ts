@@ -18,6 +18,7 @@ export type PrepCommand =
   | { type: 'lockOffer'; offerId: string }
   | { type: 'place'; side: Side; instanceId: string; hex: Hex }
   | { type: 'unplace'; side: Side; instanceId: string }
+  | { type: 'bench'; side: Side; instanceId: string; slot: number }
   | { type: 'setCall'; side: Side; playCallId: string }
   | { type: 'ready' }
   | { type: 'pickPassive'; id: string }

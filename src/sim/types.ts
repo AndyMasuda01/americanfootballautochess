@@ -73,6 +73,8 @@ export type BoardState = {
   roster: AthleteInstance[]
   offense: Record<string, Hex>
   defense: Record<string, Hex>
+  /** Bench slot for each unplaced athlete. Holes are empty pads. Absent until the bench is rearranged. */
+  benchSlots?: (string | null)[]
 }
 
 export type AiPersonality = 'economy' | 'aggressive' | 'balanced'
