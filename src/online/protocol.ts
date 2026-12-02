@@ -1,12 +1,12 @@
 import type { Hex, Side } from '../sim/types.ts'
 
 /** Bump when the wire format changes. Mismatched clients are disconnected. */
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 
 export const LOBBY_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 export const MAX_HUMANS = 8
-/** Extra prep time so watching the series does not eat the shopping clock. The server starts this clock when combat begins. */
-export const COMBAT_PREP_GRACE_MS = 30_000
+/** Extra wait after the longest human replay so a late frame still finishes before prep opens. */
+export const COMBAT_END_SLACK_MS = 1_500
 export const EMPTY_ROOM_MS = 60_000
 
 export type PrepCommand =

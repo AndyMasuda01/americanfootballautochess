@@ -94,6 +94,9 @@ export type CoachState = {
   board: BoardState
   offensePlayCallId: string
   defensePlayCallId: string
+  /** Calls left on for this side. Each snap draws one. Absent means just the single id above. */
+  offensePlayCallIds?: string[]
+  defensePlayCallIds?: string[]
   focusSchemeTags: SchemeTag[]
   personality: AiPersonality
   lastOpponentId: string | null

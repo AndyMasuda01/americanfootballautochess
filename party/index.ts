@@ -1,5 +1,6 @@
 import { routePartykitRequest, Server, type Connection } from 'partyserver'
 import { OnlineRoom, type Outbound } from '../src/online/authority.ts'
+import { PROTOCOL_VERSION } from '../src/online/protocol.ts'
 
 type Env = {
   /** Binding name `Main` keeps the client party path `/parties/main/:room`. */
@@ -20,7 +21,7 @@ export class LobbyServer extends Server<Env> {
 
   onConnect(conn: Connection) {
     if ([...this.getConnections()].length > 8) {
-      conn.send(JSON.stringify({ v: 1, type: 'error', error: 'Lobby is full.' }))
+      conn.send(JSON.stringify({ v: PROTOCOL_VERSION, type: 'error', error: 'Lobby is full.' }))
       conn.close()
     }
   }

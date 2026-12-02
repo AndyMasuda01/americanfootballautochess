@@ -231,9 +231,13 @@ type CombatHudProps = {
   opponentTeam: Team | null
   dispatch: (a: MatchAction) => void
   canSkip?: boolean
+  /** Another coach's game. The banner uses their name. */
+  spectator?: boolean
+  /** Online lobbies hide speed and skip so every coach waits out the same replay. */
+  showControls?: boolean
 }
 
-export function CombatHud({ info, score, yourTeam, opponentTeam, dispatch, canSkip = true }: CombatHudProps) {
+export function CombatHud({ info, score, yourTeam, opponentTeam, dispatch, canSkip = true, spectator = false, showControls = true }: CombatHudProps) {
   const settings = useSettings()
   if (!info || !score || !opponentTeam) return null
   const humanOff = info.step === 'human-offense'
@@ -270,8 +274,8 @@ export function CombatHud({ info, score, yourTeam, opponentTeam, dispatch, canSk
       </div>
       {info.replay && <div className="replay-tag">⟲ REPLAY</div>}
       <div className="series-banner" key={info.step}>
-        {humanOff ? "YOU'RE ON OFFENSE" : "YOU'RE ON DEFENSE"}
-        <small>{humanOff ? `vs ${info.defenseName}` : `vs ${info.offenseName}`}</small>
+        {spectator ? `${info.offenseName} ON OFFENSE` : humanOff ? "YOU'RE ON OFFENSE" : "YOU'RE ON DEFENSE"}
+        <small>vs {humanOff || spectator ? info.defenseName : info.offenseName}</small>
       </div>
       {info.result && (
         <div className="caption panel" key={`${info.step}-${info.playIndex}`} data-testid="play-caption">
@@ -279,17 +283,53 @@ export function CombatHud({ info, score, yourTeam, opponentTeam, dispatch, canSk
           {info.why && <div className="caption__why">{info.why}</div>}
         </div>
       )}
-      <div className="speedbar panel">
-        {SPEEDS.map((s) => (
-          <button key={s} className={`btn btn--small${settings.speed === s ? ' is-on' : ' btn--ghost'}`} data-testid={`speed-${s}`} onClick={() => updateSettings({ speed: s })}>
-            {s}x
+      {showControls && (
+        <div className="speedbar panel">
+          {SPEEDS.map((s) => (
+            <button key={s} className={`btn btn--small${settings.speed === s ? ' is-on' : ' btn--ghost'}`} data-testid={`speed-${s}`} onClick={() => updateSettings({ speed: s })}>
+              {s}x
+            </button>
+          ))}
+          <button className="btn btn--small btn--ghost" data-testid="skip-combat" disabled={!canSkip} onClick={() => canSkip && dispatch({ type: 'skipCombat' })}>
+            Skip ⏭
           </button>
-        ))}
-        <button className="btn btn--small btn--ghost" data-testid="skip-combat" disabled={!canSkip} onClick={() => canSkip && dispatch({ type: 'skipCombat' })}>
-          Skip ⏭
-        </button>
-      </div>
+        </div>
+      )}
     </>
+  )
+}
+
+export function WatchBar({
+  bouts,
+  activeId,
+  holding,
+  onPick,
+}: {
+  bouts: { id: string; aName: string; bName: string }[]
+  activeId: string | null
+  holding: boolean
+  onPick: (id: string) => void
+}) {
+  if (bouts.length < 2 && !holding) return null
+  return (
+    <div className="watchbar panel" data-testid="watch-bar">
+      {bouts.map((b) => (
+        <button
+          key={b.id}
+          type="button"
+          className={`btn btn--small${b.id === activeId ? ' is-on' : ' btn--ghost'}`}
+          data-testid={`watch-${b.id}`}
+          onClick={() => onPick(b.id)}
+        >
+          {b.aName} vs {b.bName}
+        </button>
+      ))}
+      {holding && (
+        <div className="watchbar__hold" data-testid="watch-hold">
+          Waiting for the other games
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -323,7 +363,7 @@ const TIPS: { round: number; text: string }[] = [
   { round: 1, text: '<b>Buy</b> an athlete, then <b>drag</b> it from the bench onto a hex. Hexes are color-coded by role: put receivers on WIDE, linemen on LINE.' },
   { round: 2, text: 'Every athlete plays <b>both ways</b>. Switch to <b>Defense</b> (Tab) and place someone there too: empty spots are filled by weak walk-ons.' },
   { round: 3, text: 'Three copies merge into a <b>★★</b> athlete, and two of those make a <b>★★★</b>. Cards glowing gold will upgrade when bought.' },
-  { round: 4, text: 'Pick your <b>play calls</b> (bottom left). Each diagram is drawn from your real lineup; the counters line says what it beats.' },
+  { round: 4, text: 'Leave on the <b>play calls</b> you want (bottom left). Each snap picks one. The diagram is your real lineup, and the counters line says what that call beats.' },
   { round: 5, text: '<b>Buy XP</b> (F) to field more athletes and see rarer tiers in the shop. Hover the odds strip for the full table.' },
   { round: 6, text: 'Click a coach in the lobby list to <b>scout</b> their board before you lock in your calls.' },
   { round: 8, text: 'Holding 10/20/30+ gold earns <b>interest</b>. Win or lose streaks pay bonus gold.' },

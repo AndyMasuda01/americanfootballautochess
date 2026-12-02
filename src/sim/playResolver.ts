@@ -1219,26 +1219,40 @@ function resolvePass(ctx: Ctx): Outcome {
       ctx.motion.set(picker.uid, sequence([{ from: 0, fn: before }, { from: catchT - 0.25, fn: easeBetween(pickPos, meet, catchT - 0.25, catchT) }]))
       ctx.ball.push({ t: catchT, x: meet.x, y: meet.y, z: 1.4, holder: picker.uid })
       act(ctx, catchT, 'int', [picker.uid, target.u.uid], meet, 0.95)
-      const returner = { ...picker, ratings: { ...picker.ratings, speed: picker.ratings.speed * 1.12 } }
-      const res = runCarrier(ctx, returner, meet, catchT + 0.1, [clampToField(meet.x - 4, meet.y + (meet.y < FIELD_CENTER_Y ? 3 : -3))], [], 0.5, -1)
+      const chasers: ChaseCandidate[] = off.map((u) => ({
+        u,
+        pos: posOf(ctx, u.uid, catchT),
+        eligibleT: catchT + (u.uid === target.u.uid ? 0.15 : 0.35),
+      }))
+      const lead = clampToField(meet.x - 4, meet.y + (meet.y < FIELD_CENTER_Y ? 3 : -3))
+      const res = runCarrier(ctx, picker, meet, catchT + 0.1, [lead], chasers, 0, -1)
       const pickerFn = ctx.motion.get(picker.uid)!
       ctx.motion.set(picker.uid, sequence([{ from: 0, fn: pickerFn }, { from: catchT + 0.1, fn: res.path }]))
-      for (const o of off) {
-        const fn = ctx.motion.get(o.uid)!
-        const chase = pursue(fn(catchT + 0.3), catchT + 0.3, res.endT + 1, runSpeed(o.ratings.speed) * 0.85, res.path, 0.2, 1.5)
-        ctx.motion.set(o.uid, sequence([{ from: 0, fn }, { from: catchT + 0.3, fn: chase }]))
-      }
+      const handled = contactOverrides(ctx, res, -1)
+      pursuitMotions(ctx, off, catchT + 0.2, res.endT, res.path, handled)
       for (const d of def) {
         if (d.uid === picker.uid) continue
         const fn = ctx.motion.get(d.uid) ?? (() => startOf(ctx, d.uid))
-        const escort = pursue(fn(catchT + 0.3), catchT + 0.3, res.endT + 1, runSpeed(d.ratings.speed) * 0.8, res.path, -0.2, 3)
+        const escort = pursue(fn(catchT + 0.3), catchT + 0.3, res.endT + 1, runSpeed(d.ratings.speed) * 0.8, res.path, 0.2, 3)
         ctx.motion.set(d.uid, sequence([{ from: 0, fn }, { from: catchT + 0.3, fn: escort }]))
       }
-      const endT = res.endT
-      act(ctx, endT, 'td', [picker.uid], res.end, 1)
+      for (const j of res.jukes) act(ctx, j.t, 'juke', [picker.uid, j.defender.uid], j.at, 0.5, j.cut)
+      for (const dv of res.dives) act(ctx, dv.t, 'dive', [dv.defender.uid, picker.uid], dv.at, dv.made ? 0.7 : 0.45)
+      const route = ROUTE_NAMES[target.route]
+      let why = `${label(picker)} jumped ${shortName(target.u)}'s ${route}`
+      if (res.touchdown) {
+        act(ctx, res.endT, 'td', [picker.uid], res.end, 1)
+        why += res.jukes.length
+          ? `, broke ${res.jukes.length} tackle${res.jukes.length > 1 ? 's' : ''} and took it back for a pick six`
+          : ' and took it back for a pick six'
+      } else if (res.tackler) {
+        const big = clamp(0.35 + n(res.tackler.ratings.power) * 0.4, 0.3, 0.9)
+        act(ctx, res.contactT, 'tackle', [res.tackler.uid, picker.uid], res.path(res.contactT), big)
+        why += `; ${shortName(res.tackler)} brought him down on the return`
+      }
       return {
         yards: 0,
-        touchdown: false,
+        touchdown: res.touchdown,
         turnover: true,
         sack: false,
         incompletion: true,
@@ -1247,9 +1261,9 @@ function resolvePass(ctx: Ctx): Outcome {
         fgMade: false,
         fgAttempt: false,
         climax: 'interception',
-        why: `${label(picker)} jumped ${shortName(target.u)}'s ${ROUTE_NAMES[target.route]} and took it back: pick six!`,
-        starIds: [picker.uid, target.u.uid],
-        endT,
+        why,
+        starIds: [picker.uid, res.tackler?.uid ?? target.u.uid],
+        endT: res.endT,
       }
     }
     // Incomplete: the ball falls past the receiver.
@@ -1433,14 +1447,10 @@ function resolveRun(ctx: Ctx): Outcome {
       ]),
     )
   }
-  // After they meet, the back bends a step toward the lighter side of wherever he is. A draw aims at the middle.
-  const front = def.filter((u) => u.role === 'FRONT' || u.role === 'BOX')
-  const weight = (side: -1 | 1) =>
-    front.filter((u) => Math.sign(startOf(ctx, u.uid).y - mesh.y) === side).reduce((s, u) => s + u.ratings.power, 0)
-  const gapSide: -1 | 1 = isDraw ? (rng() < 0.5 ? -1 : 1) : weight(-1) <= weight(1) ? -1 : 1
-  const gapY = isDraw ? FIELD_CENTER_Y + gapSide * 0.8 : clamp(mesh.y + gapSide * 2.6, 2, FIELD_WIDTH - 2)
-  const gapName = isDraw ? 'A' : 'B'
-  const sideName = gapSide < 0 ? 'left' : 'right'
+  // Both runs continue straight from where the ball is secured. A draw does not bend toward the middle.
+  // The unused roll is the old gap-side pick, so an inside-zone play keeps the same blocks and tackles.
+  rng()
+  const gapY = mesh.y
 
   // Blocking assignments.
   const blockers = off.filter((u) => {
@@ -1664,10 +1674,11 @@ function resolveRun(ctx: Ctx): Outcome {
   const clear = clearOuts.find((c) => c.d.uid !== tackler)
   const credit = !gained ? '' : stalk ? `; ${shortName(stalk.b)} walled off ${shortName(stalk.d)} downfield` : clear ? `; ${shortName(clear.r)}'s ${ROUTE_NAMES[clear.route]} cleared out ${shortName(clear.d)}` : ''
   let why: string
+  const laneText = 'ran straight ahead'
   if (isDraw && blitzed && gained) why = `The ${input.defenseCall.name} ran right past ${label(qb)} on the draw`
-  else if (keyLoss && res.end.x - los <= 1) why = `${label(keyLoss.d)} ${keyLoss.blocker ? `shed ${shortName(keyLoss.blocker)}` : 'came in unblocked'} and stuffed ${shortName(carrier)} in the ${gapName} gap`
-  else if (keyBlock) why = `${shortName(keyBlock.blocker!)} sealed ${shortName(keyBlock.d)}; ${label(carrier)} hit the ${sideName} ${gapName} gap`
-  else why = `${label(carrier)} hit the ${sideName} ${gapName} gap`
+  else if (keyLoss && res.end.x - los <= 1) why = `${label(keyLoss.d)} ${keyLoss.blocker ? `shed ${shortName(keyLoss.blocker)}` : 'came in unblocked'} and stuffed ${shortName(carrier)} at the line`
+  else if (keyBlock) why = `${shortName(keyBlock.blocker!)} sealed ${shortName(keyBlock.d)}; ${label(carrier)} ${laneText}`
+  else why = `${label(carrier)} ${laneText}`
 
   return finishCarry(ctx, carrier, res, handoffT, def, off.filter((u) => u.uid !== carrier.uid), why, 'run', credit)
 }
@@ -1799,7 +1810,7 @@ export function resolvePlay(input: PlayInput): PlayResolution {
   const next: PlayState = { ...ps, playNumber: ps.playNumber + 1 }
   let firstDown = false
   const safety = !outcome.turnover && !outcome.touchdown && ps.fieldPosition + outcome.yards <= 0
-  if (outcome.touchdown) next.fieldPosition = GOAL_X
+  if (outcome.touchdown && !outcome.interception) next.fieldPosition = GOAL_X
   else if (!outcome.turnover && !outcome.fgAttempt) {
     next.fieldPosition = clamp(ps.fieldPosition + outcome.yards, 0, GOAL_X)
     next.yardsToGo = ps.yardsToGo - outcome.yards

@@ -7,7 +7,7 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     side: 'offense',
     family: 'pass',
     description: 'Wide receivers run go routes, slots run seams. Stretches man coverage vertically.',
-    counters: 'Beats man coverage and press. Weak vs Cover 3 and Soft Zone.',
+    counters: 'Scores on Cover 3 and Soft Zone. The blitz takes it away.',
     modifiers: { deepThreat: 0.15 },
     offenseAssignments: {
       WIDE: { kind: 'route', route: 'go' },
@@ -22,8 +22,8 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     name: 'Inside Zone',
     side: 'offense',
     family: 'run',
-    description: 'Line zone-blocks, the back reads the A/B gap and cuts downhill.',
-    counters: 'Beats soft zones and light boxes. Weak vs blitzes.',
+    description: 'Line zone-blocks. The back takes the handoff and runs straight ahead.',
+    counters: 'Scores against every coverage, the blitz included.',
     modifiers: { runBias: 0.1 },
     offenseAssignments: {
       WIDE: { kind: 'run_block' },
@@ -39,7 +39,7 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     side: 'offense',
     family: 'pass',
     description: 'Wide receivers cross underneath, slots sit, the back leaks to the flat. Quick throw.',
-    counters: 'Beats man coverage and blitzes. Weak vs hook zones.',
+    counters: 'The steadiest call. No coverage on the card takes it away.',
     modifiers: { passBias: 0.05 },
     offenseAssignments: {
       WIDE: { kind: 'route', route: 'cross' },
@@ -55,7 +55,7 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     side: 'offense',
     family: 'play_action',
     description: 'Fake the handoff to freeze linebackers, then throw the post deep.',
-    counters: 'Beats man press and run-heavy fronts. Weak vs blitzes and soft zone.',
+    counters: 'Soft Zone is the one look it scores on. Blitz and man stuff it.',
     modifiers: { playAction: 0.15, deepThreat: 0.1 },
     offenseAssignments: {
       WIDE: { kind: 'route', route: 'post' },
@@ -70,8 +70,8 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     name: 'QB Draw',
     side: 'offense',
     family: 'draw',
-    description: 'Show pass, let the rush fly upfield, then the QB runs up the middle.',
-    counters: 'Beats Cover 3 and spread-out zones. Weak vs blitzes and man spies.',
+    description: 'Show pass, let the rush fly upfield, then the QB takes off straight ahead.',
+    counters: 'Lives on the rush getting upfield. He runs straight from where he takes the ball.',
     modifiers: { runBias: 0.05 },
     offenseAssignments: {
       WIDE: { kind: 'route', route: 'go' },
@@ -86,7 +86,7 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     name: 'Cover 3',
     side: 'defense',
     description: 'Corners and the safety split the deep field in thirds; box and nickel drop underneath.',
-    counters: 'Beats deep shots and play action. Weak vs runs and QB Draw.',
+    counters: 'Gives up the deep ball and the run. The draw is the one call it holds.',
     modifiers: { coverage: 0.1 },
     defenseAssignments: {
       FRONT: { kind: 'rush' },
@@ -101,7 +101,7 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     name: 'Blitz Arena',
     side: 'defense',
     description: 'Box and nickel blitz; corners play man with one deep safety.',
-    counters: 'Beats deep drops and inside runs. Weak vs Mesh and QB Draw.',
+    counters: 'The answer to Four Verts and play action. Mesh and Inside Zone still score.',
     modifiers: { pressure: 0.15, blitz: 0.2 },
     defenseAssignments: {
       FRONT: { kind: 'rush' },
@@ -116,7 +116,7 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     name: 'Double Man',
     side: 'defense',
     description: 'Everyone plays man; the deep safety brackets the most dangerous receiver.',
-    counters: 'Blankets an elite receiver. Weak vs Mesh, play action and runs.',
+    counters: 'Holds the deep shots down with the blitz. Mesh still scores.',
     modifiers: { coverage: 0.05 },
     defenseAssignments: {
       FRONT: { kind: 'rush' },
@@ -131,7 +131,7 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     name: 'Soft Zone',
     side: 'defense',
     description: 'Front contains, everyone else sinks into hook and deep zones and rallies to the ball.',
-    counters: 'Beats deep shots, QB Draw and Mesh. Weak vs Inside Zone.',
+    counters: 'Stops the draw. Four Verts and play action both score on it.',
     modifiers: { coverage: 0.15, pressure: -0.1 },
     defenseAssignments: {
       FRONT: { kind: 'contain' },
@@ -146,7 +146,7 @@ export const PLAY_CALLS: PlayCallDefinition[] = [
     name: 'Two-Man Press',
     side: 'defense',
     description: 'Corners press at the line, underneath defenders play man, safeties stay deep.',
-    counters: 'Beats short passing. Weak vs runs and QB Draw.',
+    counters: 'A decent answer to Four Verts. Mesh and Inside Zone still score.',
     modifiers: { coverage: 0.05, pressure: 0.05 },
     defenseAssignments: {
       FRONT: { kind: 'rush' },

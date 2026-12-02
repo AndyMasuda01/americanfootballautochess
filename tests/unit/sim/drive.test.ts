@@ -25,8 +25,36 @@ describe('drive', () => {
       const last = r.plays.at(-1)!
       if (r.offensePoints === RULES.points.td) expect(last.touchdown).toBe(true)
       if (r.offensePoints === RULES.points.fg) expect(last.fgMade).toBe(true)
-      if (r.defensePoints === RULES.points.defTd) expect(last.interception).toBe(true)
+      if (r.defensePoints === RULES.points.defTd) {
+        expect(last.interception).toBe(true)
+        expect(last.touchdown).toBe(true)
+      }
+      if (last.interception && !last.touchdown) expect(r.defensePoints).toBe(0)
       if (r.defensePoints === RULES.points.safety) expect(last.safety).toBe(true)
     }
+  })
+
+  it('a picked pass can be tackled, and only a returned score is a pick six', () => {
+    let tackled = 0
+    let scored = 0
+    for (let s = 0; s < 60; s++) {
+      const series = runSeries({ seed: 8000 + s, offenseCoach: A, defenseCoach: B })
+      for (const p of series.plays) {
+        if (!p.interception) continue
+        expect(p.turnover).toBe(true)
+        expect(p.yards).toBe(0)
+        if (p.touchdown) {
+          scored++
+          expect(p.actions.some((a) => a.kind === 'td')).toBe(true)
+          expect(p.why).toContain('pick six')
+        } else {
+          tackled++
+          expect(p.actions.some((a) => a.kind === 'tackle')).toBe(true)
+          expect(p.why).not.toContain('pick six')
+        }
+      }
+    }
+    expect(tackled).toBeGreaterThan(0)
+    expect(scored).toBeGreaterThan(0)
   })
 })

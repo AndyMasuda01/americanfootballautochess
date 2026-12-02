@@ -110,9 +110,10 @@ describe('play resolver', () => {
     const share = meshPace(far.qb.ratings.speed) / meshPace(far.back.ratings.speed)
     expect(qRun).toBeGreaterThan(4)
     expect(qRun).toBeGreaterThan(bRun * share * 0.5)
-    const after = (farRes.tracks[far.back.uid] ?? []).filter((p) => p.t >= farHand.t && p.t <= farHand.t + 1)
-    const ys = after.map((p) => p.y)
-    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(6)
+    const jukeAt = farRes.actions.find((a) => a.kind === 'juke' && a.actors.includes(far.back.uid))?.t ?? Infinity
+    const straight = (farRes.tracks[far.back.uid] ?? []).filter((p) => p.t >= farHand.t && p.t < Math.min(farHand.t + 0.6, jukeAt))
+    expect(straight.length).toBeGreaterThan(0)
+    for (const p of straight) expect(Math.abs(p.y - farHand.y)).toBeLessThan(1.25)
     const fast: string[] = []
     for (const u of farRes.units) {
       const top = runSpeed(u.ratings.speed)
@@ -126,6 +127,20 @@ describe('play resolver', () => {
       }
     }
     expect(fast).toEqual([])
+  })
+
+  it('a draw takes off straight ahead from where the quarterback secures the ball', () => {
+    const input = playInput(A, B, 'call_qb_draw', 'call_cover3', 12)
+    const qb = pickQb(input.offense)
+    qb.hex = { col: 0, row: 1 }
+    const res = resolvePlay(input)
+    const fake = res.actions.find((a) => a.kind === 'fake' && a.actors.includes(qb.uid))
+    expect(fake).toBeTruthy()
+    expect(Math.abs(fake!.y - FIELD_CENTER_Y)).toBeGreaterThan(8)
+    const jukeAt = res.actions.find((a) => a.kind === 'juke' && a.actors.includes(qb.uid))?.t ?? Infinity
+    const straight = (res.tracks[qb.uid] ?? []).filter((p) => p.t >= fake!.t + 0.35 && p.t < Math.min(fake!.t + 0.9, jukeAt))
+    expect(straight.length).toBeGreaterThan(0)
+    for (const p of straight) expect(Math.abs(p.y - fake!.y)).toBeLessThan(1.25)
   })
 
   it('a play-action fake waits for the back to reach the quarterback', () => {

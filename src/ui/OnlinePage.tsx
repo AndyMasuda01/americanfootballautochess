@@ -117,7 +117,7 @@ export function LobbyPage() {
   }, [])
   const online = useMemo(() => {
     if (!snap?.state) return undefined
-    return { synced: snap.state, serverNow: snap.serverNow, sendCommand, sendDone }
+    return { synced: snap.state, serverNow: snap.serverNow, sendCommand, sendDone, bouts: snap.bouts, combatStartedAt: snap.combatStartedAt }
   }, [snap, sendCommand, sendDone])
 
   if (!name.trim()) {

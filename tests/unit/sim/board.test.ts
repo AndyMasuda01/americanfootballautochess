@@ -149,6 +149,40 @@ describe('star merge', () => {
     expect(coach.board.defense).toEqual({})
   })
 
+  it('combines onto the board being viewed, and two 2-stars still become a 3-star', () => {
+    const ones: AthleteInstance[] = [
+      { instanceId: 'off', definitionId: 'wr_lane', stars: 1 },
+      { instanceId: 'def', definitionId: 'wr_lane', stars: 1 },
+      { instanceId: 'bench', definitionId: 'wr_lane', stars: 1 },
+    ]
+    const viewed = mergeAll(
+      {
+        ...createCoach('x', 'X'),
+        board: { roster: ones, offense: { off: { col: 0, row: 0 } }, defense: { def: { col: 0, row: 2 } } },
+      },
+      'defense',
+    )
+    expect(viewed.coach.board.roster).toHaveLength(1)
+    expect(viewed.coach.board.roster[0]!.stars).toBe(2)
+    expect(viewed.coach.board.offense).toEqual({})
+    expect(viewed.coach.board.defense).toEqual({ [viewed.coach.board.roster[0]!.instanceId]: { col: 0, row: 2 } })
+
+    const twos: AthleteInstance[] = [
+      { instanceId: 'off', definitionId: 'wr_lane', stars: 2 },
+      { instanceId: 'def', definitionId: 'wr_lane', stars: 2 },
+    ]
+    const combined = mergeAll(
+      {
+        ...createCoach('x', 'X'),
+        board: { roster: twos, offense: { off: { col: 6, row: 0 } }, defense: { def: { col: 1, row: 2 } } },
+      },
+      'defense',
+    )
+    expect(combined.coach.board.roster).toEqual([{ instanceId: 'off', definitionId: 'wr_lane', stars: 3 }])
+    expect(combined.coach.board.offense).toEqual({})
+    expect(combined.coach.board.defense).toEqual({ off: { col: 1, row: 2 } })
+  })
+
   it('upgrading a two-way athlete leaves the new star on one side', () => {
     const roster: AthleteInstance[] = [
       { instanceId: 'both', definitionId: 'cb_finn', stars: 1 },
@@ -423,9 +457,29 @@ describe('AI on hexes', () => {
     const opp = { ...me, id: 'o', offensePlayCallId: 'call_four_verts', defensePlayCallId: 'call_blitz_arena' }
     const calls = pickPlayCalls(me, opp, createRng(1))
     expect(['call_cover3', 'call_soft_zone', 'call_blitz_arena', 'call_man_double', 'call_two_man_press']).toContain(calls.defense)
+    expect(calls.offenseCalls.length).toBeGreaterThan(0)
+    expect(calls.defenseCalls[0]).toBe(calls.defense)
     const pool = createInitialPool()
     const prep = runPrepPhase({ coach: { ...me, gold: 30 }, pool, shop: initShop(pool, 4, 3), prepSeed: 5, round: 3, opponent: opp })
     expect(prep.coach.gold).toBeGreaterThanOrEqual(0)
     expect(validateBoard(prep.coach)).toBe(true)
+  })
+
+  it('plays the calls the series sim showed actually score', () => {
+    const me = arrangeBoards(coachWith(ATHLETES.map((a) => a.id), 8))
+    const opp = {
+      ...me,
+      id: 'opp',
+      offensePlayCallId: 'call_four_verts',
+      offensePlayCallIds: ['call_four_verts'],
+      defensePlayCallId: 'call_blitz_arena',
+      defensePlayCallIds: ['call_blitz_arena'],
+    }
+    for (let s = 1; s <= 24; s++) {
+      const calls = pickPlayCalls(me, opp, createRng(s))
+      expect(['call_mesh', 'call_inside_zone']).toContain(calls.offense)
+      expect(calls.offenseCalls.every((id) => id === 'call_mesh' || id === 'call_inside_zone')).toBe(true)
+      expect(calls.defense).toBe('call_blitz_arena')
+    }
   })
 })

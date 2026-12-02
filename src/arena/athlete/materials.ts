@@ -115,34 +115,32 @@ export function faceTexture(look: AthleteLook, walkOn: boolean): THREE.CanvasTex
         for (const s of [-1, 1]) {
           if (look.eyeBlack === 'wing') {
             ctx.beginPath()
-            ctx.moveTo(FX + s * 28, EYE_Y + 16)
-            ctx.quadraticCurveTo(FX + s * 58, EYE_Y + 6, FX + s * 82, EYE_Y - 10)
-            ctx.quadraticCurveTo(FX + s * 52, EYE_Y + 22, FX + s * 28, EYE_Y + 26)
+            ctx.ellipse(FX + s * 64, EYE_Y + 18, 26, 5.5, s * 0.05, 0, Math.PI * 2)
             ctx.fill()
           } else {
-            ctx.fillRect(FX + s * 42 - 18, EYE_Y + 25, 36, 8)
+            ctx.fillRect(FX + s * 42 - 20, EYE_Y + 14, 40, 7)
           }
         }
       }
-      // Eyes: solid chibi ovals with a lash line and two catchlights.
+      // Eyes: wide and a little low at the outer corner, with one catchlight. Cute, without a lash line.
       for (const s of [-1, 1]) {
         const x = FX + s * 42
+        const y = EYE_Y - 4
         ctx.fillStyle = ink
         ctx.beginPath()
-        ctx.ellipse(x, EYE_Y, walkOn ? 9 : 15, walkOn ? 11 : 20, 0, 0, Math.PI * 2)
+        if (walkOn) {
+          ctx.ellipse(x, y, 11, 8, s * 0.12, 0, Math.PI * 2)
+        } else {
+          ctx.moveTo(x - s * 17, y)
+          ctx.quadraticCurveTo(x, y - 14, x + s * 17, y + 3)
+          ctx.quadraticCurveTo(x + s * 8, y + 13, x - s * 2, y + 12)
+          ctx.quadraticCurveTo(x - s * 14, y + 10, x - s * 17, y)
+        }
         ctx.fill()
         if (walkOn) continue
-        ctx.strokeStyle = ink
-        ctx.lineWidth = 6
-        ctx.beginPath()
-        ctx.ellipse(x, EYE_Y + 3, 20, 21, 0, Math.PI * 1.15, Math.PI * 1.85)
-        ctx.stroke()
         ctx.fillStyle = '#ffffff'
         ctx.beginPath()
-        ctx.arc(x - 5, EYE_Y - 7, 5.5, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.beginPath()
-        ctx.arc(x + 5, EYE_Y + 8, 2.6, 0, Math.PI * 2)
+        ctx.arc(x - s * 4, y - 1, 3.2, 0, Math.PI * 2)
         ctx.fill()
       }
       // Brows set the mood: fierce angles in, a grin lifts them.

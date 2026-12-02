@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { beatFor, beatsFor, buildTimeline, climaxBeat, isHighlight, segmentAt } from '../../../src/arena/choreo.ts'
+import { beatFor, beatsFor, boutWallMs, buildTimeline, climaxBeat, isHighlight, playbackCursor, playWallSeconds, segmentAt } from '../../../src/arena/choreo.ts'
 import { ballHolder, sampleBall, sampleTrack, trackVelocity } from '../../../src/arena/trackSample.ts'
 import { RULES } from '../../../src/data/rules.fixture.ts'
 import { initMatch, runAiPrep } from '../../../src/ai/headlessMatch.ts'
 import { resolveMatchup } from '../../../src/sim/match.ts'
-import type { ActionEvent, PlayResolution } from '../../../src/sim/types.ts'
+import type { ActionEvent, PlayResolution, SeriesResult } from '../../../src/sim/types.ts'
 
 const ev = (kind: ActionEvent['kind'], t = 1, impact = 0.5): ActionEvent => ({ kind, t, actors: ['a', 'b'], x: 30, y: 20, impact })
 
@@ -105,6 +105,29 @@ describe('play timeline', () => {
     expect(segmentAt(tl, tl.segments[1]!.start + 0.01).name).toBe('live')
     const end = segmentAt(tl, tl.total + 10)
     expect(end.local).toBeCloseTo(end.length)
+  })
+
+  it('1x wall time covers both series and can be seeked into the second', () => {
+    const a = plays[0]!
+    const b = plays[1]!
+    const series = (play: PlayResolution): SeriesResult => ({
+      offenseCoachId: 'a',
+      defenseCoachId: 'b',
+      offensePoints: 0,
+      defensePoints: 0,
+      plays: [play],
+      finalPlayState: play.startState,
+    })
+    const first = playWallSeconds(a, true)
+    const second = playWallSeconds(b, true)
+    expect(first).toBeGreaterThanOrEqual(buildTimeline(a, { firstPlay: true, replays: true, reducedMotion: false }).total)
+    expect(boutWallMs(series(a), series(b))).toBe(Math.ceil((first + second) * 1000))
+    const mid = playbackCursor(series(a), series(b), first)
+    expect(mid.done).toBe(false)
+    expect(mid.step).toBe('opponent-offense')
+    expect(mid.playIndex).toBe(0)
+    expect(mid.pt).toBe(0)
+    expect(playbackCursor(series(a), series(b), first + second + 1).done).toBe(true)
   })
 
   it('a match of plays stays watchable: typical play presentation under 12s at 1x', () => {

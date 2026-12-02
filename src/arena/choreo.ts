@@ -1,6 +1,6 @@
 import { RULES } from '../data/rules.fixture.ts'
 import type { SoundId } from '../audio/sfx.ts'
-import type { ActionEvent, PlayResolution } from '../sim/types.ts'
+import type { ActionEvent, PlayResolution, SeriesResult } from '../sim/types.ts'
 
 export type VfxKind = 'dust' | 'impact' | 'sparkle' | 'confetti' | 'fireworks' | 'turf' | 'speedlines' | 'flash' | 'shockwave'
 
@@ -154,7 +154,7 @@ export function buildTimeline(play: PlayResolution, opts: TimelineOptions): Play
   const live = play.duration / rate
   const whistle = P.whistleMs / 1000
   const highlight = isHighlight(play)
-  const celebration = highlight && (play.touchdown || play.interception || play.fumble || play.fgMade)
+  const celebration = highlight && (play.touchdown || play.fumble || play.fgMade)
   const celebrate = celebration ? (opts.reducedMotion ? 1.2 : P.celebrationMs / 1000) : 0
   const climax = climaxBeat(beatsFor(play))
   const replay =
@@ -174,6 +174,90 @@ export function buildTimeline(play: PlayResolution, opts: TimelineOptions): Play
   push('celebrate', celebrate)
   if (replay) push('replay', (replay.to - replay.from) / replay.rate)
   return { segments, total: t, replay, celebration }
+}
+
+const ONLINE_RATE = 1
+
+/**
+ * Wall-clock seconds for one play at 1x with replays and hit-stops.
+ * This is the pace online lobbies wait on, so every coach gets the same prep clock.
+ */
+export function playWallSeconds(play: PlayResolution, firstPlay: boolean): number {
+  return walkPlay(play, firstPlay, Number.POSITIVE_INFINITY).wall
+}
+
+export type PlaybackCursor = {
+  step: 'human-offense' | 'opponent-offense'
+  playIndex: number
+  /** Director clock (hit-stops do not advance it). */
+  pt: number
+  done: boolean
+}
+
+/** Where 1x playback of two series is after `elapsedSec` wall-clock seconds. */
+export function playbackCursor(first: SeriesResult, second: SeriesResult, elapsedSec: number): PlaybackCursor {
+  let left = Math.max(0, elapsedSec)
+  const halves: { step: PlaybackCursor['step']; series: SeriesResult }[] = [
+    { step: 'human-offense', series: first },
+    { step: 'opponent-offense', series: second },
+  ]
+  for (const half of halves) {
+    for (let i = 0; i < half.series.plays.length; i++) {
+      const play = half.series.plays[i]!
+      const walked = walkPlay(play, i === 0, left)
+      if (!walked.finished) return { step: half.step, playIndex: i, pt: walked.pt, done: false }
+      left -= walked.wall
+    }
+  }
+  const last = halves.filter((h) => h.series.plays.length > 0).at(-1)
+  return { step: last?.step ?? 'human-offense', playIndex: Math.max(0, (last?.series.plays.length ?? 1) - 1), pt: 0, done: true }
+}
+
+/** Wall time of both series at the online pace, in milliseconds. */
+export function boutWallMs(a: SeriesResult, b: SeriesResult): number {
+  const wall = (series: SeriesResult) => series.plays.reduce((sum, play, i) => sum + playWallSeconds(play, i === 0), 0)
+  return Math.ceil((wall(a) + wall(b)) * 1000)
+}
+
+function walkPlay(play: PlayResolution, firstPlay: boolean, budget: number): { pt: number; wall: number; finished: boolean } {
+  const tl = buildTimeline(play, { firstPlay, replays: true, reducedMotion: false, rate: ONLINE_RATE })
+  const beats = beatsFor(play)
+    .filter((b) => b.hitStopMs > 0 && b.t <= play.duration + 1e-9)
+    .sort((a, b) => a.t - b.t)
+  let bi = 0
+  let pt = 0
+  let wall = 0
+  const spend = (len: number): boolean => {
+    if (len <= 0) return false
+    if (wall + len > budget) {
+      pt += budget - wall
+      wall = budget
+      return true
+    }
+    pt += len
+    wall += len
+    return false
+  }
+  for (const seg of tl.segments) {
+    if (seg.name !== 'live') {
+      if (spend(seg.end - seg.start)) return { pt, wall, finished: false }
+      continue
+    }
+    let sim = 0
+    while (sim < play.duration - 1e-9) {
+      const beat = beats[bi]
+      const nextSim = Math.min(play.duration, beat ? beat.t : play.duration)
+      if (spend(nextSim - sim)) return { pt, wall, finished: false }
+      sim = nextSim
+      if (beat && nextSim >= beat.t - 1e-9) {
+        const freeze = beat.hitStopMs / 1000
+        if (wall + freeze > budget) return { pt, wall: budget, finished: false }
+        wall += freeze
+        bi++
+      }
+    }
+  }
+  return { pt: tl.total, wall, finished: true }
 }
 
 /** Where we are inside a timeline at presentation time `pt`. */

@@ -14,12 +14,13 @@ import {
   unplaceAthlete,
   PASSIVE_PICK_MS,
 } from '../app/matchController.ts'
+import { boutWallMs } from '../arena/choreo.ts'
 import { coachForPairing, matchupSeed, pickWinner, resolveMatchup, startRound, applyMatchupToCoaches } from '../sim/match.ts'
 import { offerSeed, offeringForRound, rollOffer, type PassiveOffer } from '../sim/passives.ts'
 import { initShop, refreshShopForRound, rerollShop, roundIncome } from '../sim/shop.ts'
 import type { CoachState, MatchState, ShopState } from '../sim/types.ts'
 import {
-  COMBAT_PREP_GRACE_MS,
+  COMBAT_END_SLACK_MS,
   EMPTY_ROOM_MS,
   MAX_HUMANS,
   PROTOCOL_VERSION,
@@ -27,6 +28,7 @@ import {
   type ClientMessage,
   type PrepCommand,
 } from './protocol.ts'
+import { pairingId, type WatchBout } from './watch.ts'
 
 export type LobbySeatView = {
   name: string
@@ -46,6 +48,11 @@ export type WireSnapshot = {
   readyIds: string[]
   seats: LobbySeatView[]
   state: MatchControllerState | null
+  /** Human matchups playing during combat. Empty otherwise. */
+  bouts: WatchBout[]
+  combatStartedAt: number | null
+  /** Server time when every human replay has finished and prep opens. */
+  combatEndsAt: number | null
 }
 
 export type WireError = { v: typeof PROTOCOL_VERSION; type: 'error'; error: string }
@@ -82,9 +89,10 @@ export class OnlineRoom {
   private watchers = new Set<string>()
   private lines: MatchupLine[] = []
   private pending: MatchState | null = null
+  private bouts: WatchBout[] = []
   private prepEndsAt: number | null = null
   private combatDeadline: number | null = null
-  private combatShownAt: number | null = null
+  private combatStartedAt: number | null = null
   private vacantSince: number | null = null
   readonly code: string
 
@@ -280,6 +288,8 @@ export class OnlineRoom {
     this.watchers.clear()
     this.lines = []
     this.pending = null
+    this.bouts = []
+    this.combatStartedAt = null
     let anyOffer = false
     for (const id of humans) {
       const index = match.coaches.findIndex((c) => c.id === id)
@@ -328,8 +338,9 @@ export class OnlineRoom {
         bDamage: out.result.bHpDamage,
         ghost: out.result.ghost,
       })
+      const humans = this.humanIds()
       for (const id of [p.aId, p.bId]) {
-        if (!this.humanIds().includes(id)) continue
+        if (!humans.includes(id)) continue
         const humanIsA = p.aId === id
         const opp = humanIsA ? b : a
         this.combats.set(id, {
@@ -344,15 +355,40 @@ export class OnlineRoom {
         })
         this.watchers.add(id)
       }
+      if (humans.includes(p.aId) || humans.includes(p.bId)) {
+        this.bouts.push({
+          id: pairingId(p.aId, p.bId),
+          aId: p.aId,
+          bId: p.bId,
+          aName: name(p.aId),
+          bName: name(p.bId),
+          durationMs: boutWallMs(out.aSeries, out.bSeries),
+          combat: {
+            pairing: p,
+            opponentId: b.id,
+            opponentName: b.displayName,
+            humanIsA: true,
+            humanSeries: out.aSeries,
+            opponentSeries: out.bSeries,
+            result: out.result,
+            step: 'human-offense',
+          },
+        })
+      }
     }
     this.lines = lines
     this.pending = { ...match, coaches }
     this.phase = 'combat'
     this.prepEndsAt = null
-    this.combatShownAt = now
-    // The next tick returns everyone to prep. Clients finish their own playback first.
-    this.combatDeadline = now
-    if (this.watchers.size === 0) this.advance(now)
+    this.combatStartedAt = now
+    if (this.bouts.length === 0) {
+      this.combatDeadline = now
+      this.advance(now)
+      return
+    }
+    // Prep opens when the longest human game has played out at 1x. AI games do not hold the lobby.
+    const longest = Math.max(...this.bouts.map((b) => b.durationMs))
+    this.combatDeadline = now + longest + COMBAT_END_SLACK_MS
   }
 
   private advance(now: number): void {
@@ -366,7 +402,8 @@ export class OnlineRoom {
       this.pending = null
       this.prepEndsAt = null
       this.combatDeadline = null
-      this.combatShownAt = null
+      this.combatStartedAt = null
+      this.bouts = []
       for (const id of this.humanIds()) {
         const eliminated = match.coaches.find((c) => c.id === id)?.eliminated
         this.messages.set(id, id === this.match.winnerId ? 'You win the match!' : eliminated ? 'Eliminated.' : 'Match over.')
@@ -375,9 +412,9 @@ export class OnlineRoom {
     }
     this.match = { ...match, round: match.round + 1 }
     this.pending = null
-    const clock = Math.max(now, (this.combatShownAt ?? now) + COMBAT_PREP_GRACE_MS)
-    this.combatShownAt = null
-    this.beginRound(clock, false)
+    this.combatStartedAt = null
+    this.bouts = []
+    this.beginRound(now, false)
   }
 
   private controller(coachId: string, phase: MatchControllerState['phase']): MatchControllerState {
@@ -431,7 +468,8 @@ export class OnlineRoom {
     this.pending = null
     this.prepEndsAt = null
     this.combatDeadline = null
-    this.combatShownAt = null
+    this.combatStartedAt = null
+    this.bouts = []
     this.vacantSince = null
   }
 
@@ -460,8 +498,7 @@ export class OnlineRoom {
     const seat = this.seats.find((s) => s.connId === connId)
     const coachId = seat?.coachId ?? null
     const playing = this.phase === 'prep' || this.phase === 'combat' || this.phase === 'finished'
-    const spectating = this.phase === 'combat' && coachId !== null && !this.combats.has(coachId)
-    const phase = spectating ? 'prep' : this.phase === 'lobby' ? 'prep' : this.phase
+    const phase = this.phase === 'lobby' ? 'prep' : this.phase
     return {
       v: PROTOCOL_VERSION,
       type: 'snapshot',
@@ -478,6 +515,9 @@ export class OnlineRoom {
         you: s.connId === connId,
       })),
       state: this.phase === 'lobby' || !coachId || !playing ? null : this.controller(coachId, phase),
+      bouts: this.phase === 'combat' ? this.bouts : [],
+      combatStartedAt: this.phase === 'combat' ? this.combatStartedAt : null,
+      combatEndsAt: this.phase === 'combat' ? this.combatDeadline : null,
     }
   }
 }

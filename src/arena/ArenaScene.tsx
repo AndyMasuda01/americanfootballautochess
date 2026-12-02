@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Bloom, EffectComposer, SMAA, Vignette } from '@react-three/postprocessing'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import type { MatchControllerState } from '../app/matchController.ts'
+import type { CombatState, MatchControllerState } from '../app/matchController.ts'
 import type { MatchAction } from '../app/matchReducer.ts'
 import { initialQuality, QUALITY_PRESETS, useSettings, type QualityLevel } from '../app/settings.ts'
 import { fieldKits, teamFor } from '../data/teams.ts'
@@ -19,6 +19,19 @@ import { Stadium, type ScoreboardData } from './Stadium.tsx'
 import { Particles } from './vfx/Particles.tsx'
 import { Stingers } from './vfx/Stingers.tsx'
 
+export type ArenaPlayback = {
+  combat: CombatState
+  speed: number
+  replays: boolean
+  playbackRate: number
+  playIndex: number
+  pt: number
+  gen: number
+  humanName: string
+  homeId: string
+  awayId: string
+}
+
 export type ArenaProps = {
   state: MatchControllerState
   dispatch: (a: MatchAction) => void
@@ -26,6 +39,8 @@ export type ArenaProps = {
   paused: boolean
   scoreboard: ScoreboardData
   onCombatInfo: (info: CombatInfo) => void
+  /** Online combat. Locks the pace and can join a match already underway. */
+  playback?: ArenaPlayback | null
 }
 
 export type SceneTestApi = {
@@ -85,7 +100,7 @@ function PrepCamera({ intent }: { intent: React.MutableRefObject<CameraIntent> }
   return null
 }
 
-export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatInfo }: ArenaProps) {
+export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatInfo, playback }: ArenaProps) {
   const settings = useSettings()
   const scoutingId = useUi((s) => s.scoutingId)
   const [autoQuality, setAutoQuality] = useState<QualityLevel>(() => initialQuality({ ...settings, quality: 'auto' }))
@@ -110,12 +125,14 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
     [dispatch],
   )
 
-  const combat = state.phase === 'combat' ? state.combat : null
+  const combat = playback?.combat ?? (state.phase === 'combat' ? state.combat : null)
   const seed = state.match.matchSeed
+  const homeId = playback?.homeId ?? human.id
+  const awayId = playback?.awayId ?? combat?.opponentId ?? human.id
   const yourTeam = teamFor(human.id, human.id, seed)
-  const oppTeam = combat ? teamFor(combat.opponentId, human.id, seed) : null
-  const kits = combat && oppTeam ? fieldKits(human.id, combat.opponentId, human.id, seed) : null
-  const humanEnd = { name: human.displayName, color: yourTeam.endZone }
+  const oppTeam = combat ? teamFor(awayId, human.id, seed) : null
+  const kits = combat ? fieldKits(homeId, awayId, human.id, seed) : null
+  const humanEnd = { name: playback?.humanName ?? human.displayName, color: teamFor(homeId, human.id, seed).endZone }
   const oppEnd = combat && oppTeam ? { name: combat.opponentName, color: oppTeam.endZone } : null
   const leagueEnd = { name: LEAGUE_NAME, color: yourTeam.endZone }
   const [ownEnd, goalEnd] = oppEnd ? (combat!.step === 'human-offense' ? [humanEnd, oppEnd] : [oppEnd, humanEnd]) : [leagueEnd, leagueEnd]
@@ -162,14 +179,17 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
       )}
       {combat && kits && (
         <CombatDirector
-          key={`${state.match.round}-${combat.step}`}
+          key={playback ? `${state.match.round}-${playback.homeId}-${combat.step}-${playback.playIndex}-${playback.gen}` : `${state.match.round}-${combat.step}`}
           combat={combat}
-          humanName={human.displayName}
+          humanName={playback?.humanName ?? human.displayName}
           kits={kits}
-          speed={settings.speed}
+          speed={playback?.speed ?? settings.speed}
+          playbackRate={playback?.playbackRate}
+          initialPlayIndex={playback?.playIndex}
+          initialPt={playback?.pt}
           paused={paused}
-          replays={settings.replays}
-          reducedMotion={settings.reducedMotion}
+          replays={playback ? playback.replays : settings.replays}
+          reducedMotion={playback ? false : settings.reducedMotion}
           outlines={preset.outlines}
           bus={bus}
           camera={camera}

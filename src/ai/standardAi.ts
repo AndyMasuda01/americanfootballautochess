@@ -1,6 +1,6 @@
 import { ATHLETE_BY_ID } from '../data/athletes.ts'
-import { PLAY_CALLS } from '../data/playCalls.ts'
 import { RULES } from '../data/rules.fixture.ts'
+import { selectedCalls } from '../sim/calls.ts'
 import { benchOf, createEmptyBoard, placeOnHex } from '../sim/formation.ts'
 import { hexKey, roleFit, roleForHex } from '../sim/hex.ts'
 import { buyXp, canBuyXp } from '../sim/leveling.ts'
@@ -25,14 +25,21 @@ export type PrepContext = {
 const OFFENSE_CALL_IDS = ['call_four_verts', 'call_inside_zone', 'call_mesh', 'call_play_action_shot', 'call_qb_draw'] as const
 const DEFENSE_CALL_IDS = ['call_cover3', 'call_blitz_arena', 'call_man_double', 'call_soft_zone', 'call_two_man_press'] as const
 
-/** Offense advantage for each (offense call, defense call) pair. Positive favors the offense. */
-export const COUNTER_MATRIX: Record<(typeof OFFENSE_CALL_IDS)[number], Record<(typeof DEFENSE_CALL_IDS)[number], number>> = {
-  call_four_verts: { call_cover3: -1, call_blitz_arena: 0, call_man_double: 1, call_soft_zone: -1, call_two_man_press: 1 },
-  call_inside_zone: { call_cover3: 1, call_blitz_arena: -1, call_man_double: 1, call_soft_zone: 1, call_two_man_press: 0.5 },
-  call_mesh: { call_cover3: -0.5, call_blitz_arena: 1, call_man_double: 0.5, call_soft_zone: -0.5, call_two_man_press: -0.5 },
-  call_play_action_shot: { call_cover3: -1.5, call_blitz_arena: 0.5, call_man_double: 1, call_soft_zone: -1.5, call_two_man_press: 0 },
-  call_qb_draw: { call_cover3: 1, call_blitz_arena: -0.5, call_man_double: 0, call_soft_zone: 0, call_two_man_press: 0 },
+/**
+ * Mean series net (offense points minus defense points) for each call pair.
+ * Measured by `scripts/call-matchups.ts` on the full roster, 36 series a cell.
+ * Air-raid and power-run boards kept the same top two calls, so this is the prior.
+ */
+export const CALL_EDGE: Record<(typeof OFFENSE_CALL_IDS)[number], Record<(typeof DEFENSE_CALL_IDS)[number], number>> = {
+  call_four_verts: { call_cover3: 6.61, call_blitz_arena: 3.0, call_man_double: 3.5, call_soft_zone: 6.61, call_two_man_press: 4.28 },
+  call_inside_zone: { call_cover3: 7.0, call_blitz_arena: 6.81, call_man_double: 6.5, call_soft_zone: 6.61, call_two_man_press: 6.81 },
+  call_mesh: { call_cover3: 7.0, call_blitz_arena: 6.61, call_man_double: 7.0, call_soft_zone: 7.0, call_two_man_press: 7.0 },
+  call_play_action_shot: { call_cover3: 0.97, call_blitz_arena: 0.0, call_man_double: 0.03, call_soft_zone: 5.0, call_two_man_press: 1.5 },
+  call_qb_draw: { call_cover3: 0.92, call_blitz_arena: 0.25, call_man_double: 1.14, call_soft_zone: 0.25, call_two_man_press: 1.17 },
 }
+
+/** A second call is installed only when the table says it gives up less than this many points. */
+const MIX_GAP = 0.55
 
 /** Hex fill order per scheme template; earlier = more important. */
 const OFFENSE_TEMPLATES: Record<string, Hex[]> = {
@@ -185,45 +192,69 @@ function coverStrength(coach: CoachState): number {
   return units.length ? units.reduce((s, u) => s + u.ratings.cover, 0) / units.length : 50
 }
 
-/** Pick calls from own strengths, countering what the opponent called last round (scouting). */
-export function pickPlayCalls(coach: CoachState, opponent?: CoachState, rng: Rng = createRng(1)): { offense: string; defense: string } {
-  const pass = passStrength(coach)
-  const run = runStrength(coach)
-  const lean = (pass - run) / 20
-  const oppDef = opponent?.defensePlayCallId as (typeof DEFENSE_CALL_IDS)[number] | undefined
-  const oppOff = opponent?.offensePlayCallId as (typeof OFFENSE_CALL_IDS)[number] | undefined
-  const noise = coach.personality === 'aggressive' ? 0.6 : 0.35
+type OffCall = (typeof OFFENSE_CALL_IDS)[number]
+type DefCall = (typeof DEFENSE_CALL_IDS)[number]
+
+function isOff(id: string): id is OffCall {
+  return (OFFENSE_CALL_IDS as readonly string[]).includes(id)
+}
+function isDef(id: string): id is DefCall {
+  return (DEFENSE_CALL_IDS as readonly string[]).includes(id)
+}
+
+/** Mean measured net of this offense call against the defenses the opponent left on. */
+function offenseEdge(id: OffCall, defenses: DefCall[]): number {
+  const vs = defenses.length ? defenses : DEFENSE_CALL_IDS
+  return vs.reduce((sum, def) => sum + CALL_EDGE[id][def], 0) / vs.length
+}
+
+/** Mean points this defense allows to the offenses the opponent left on. Lower is better. */
+function defenseAllowed(id: DefCall, offenses: OffCall[]): number {
+  const vs = offenses.length ? offenses : OFFENSE_CALL_IDS
+  return vs.reduce((sum, off) => sum + CALL_EDGE[off][id], 0) / vs.length
+}
+
+export type CallPlan = { offense: string; defense: string; offenseCalls: string[]; defenseCalls: string[] }
+
+/**
+ * Calls from the measured matchup table. The best call goes on, plus a second when it is
+ * within MIX_GAP points, so the series is not one card the opponent can sit on.
+ * Roster lean and scheme are tie-breaks. They are too small to overturn a real gap.
+ */
+export function pickPlayCalls(coach: CoachState, opponent?: CoachState, rng: Rng = createRng(1)): CallPlan {
+  const noise = coach.personality === 'aggressive' ? 0.35 : 0.2
+  const lean = (passStrength(coach) - runStrength(coach)) / 40
+  const oppDef = opponent ? selectedCalls(opponent, 'defense').filter(isDef) : []
+  const oppOff = opponent ? selectedCalls(opponent, 'offense').filter(isOff) : []
 
   const offScores = OFFENSE_CALL_IDS.map((id) => {
-    const isPass = id === 'call_four_verts' || id === 'call_mesh' || id === 'call_play_action_shot'
-    let s = isPass ? lean : -lean
-    if (coach.focusSchemeTags.includes('air_raid') && id === 'call_four_verts') s += 0.5
-    if (coach.focusSchemeTags.includes('short_game') && id === 'call_mesh') s += 0.5
-    if (coach.focusSchemeTags.includes('play_action') && id === 'call_play_action_shot') s += 0.5
-    if (coach.focusSchemeTags.includes('power_run') && id === 'call_inside_zone') s += 0.5
-    if (oppDef && COUNTER_MATRIX[id][oppDef] !== undefined) s += COUNTER_MATRIX[id][oppDef] * 0.8
+    const passing = id === 'call_four_verts' || id === 'call_mesh' || id === 'call_play_action_shot'
+    let s = offenseEdge(id, oppDef) + (passing ? lean : -lean)
+    if (coach.focusSchemeTags.includes('air_raid') && id === 'call_four_verts') s += 0.35
+    if (coach.focusSchemeTags.includes('short_game') && id === 'call_mesh') s += 0.35
+    if (coach.focusSchemeTags.includes('play_action') && id === 'call_play_action_shot') s += 0.35
+    if (coach.focusSchemeTags.includes('power_run') && id === 'call_inside_zone') s += 0.35
     return { id, s: s + (rng() - 0.5) * noise }
-  })
+  }).sort((a, b) => b.s - a.s)
+
   const rush = rushStrength(coach)
   const cover = coverStrength(coach)
   const defScores = DEFENSE_CALL_IDS.map((id) => {
-    let s = 0
-    if (id === 'call_blitz_arena') s += (rush - cover) / 25
-    if (id === 'call_two_man_press' || id === 'call_man_double') s += (cover - 60) / 30
-    if (id === 'call_cover3' || id === 'call_soft_zone') s += (cover - rush) / 40
-    if (coach.focusSchemeTags.includes('pressure') && id === 'call_blitz_arena') s += 0.5
-    if (coach.focusSchemeTags.includes('man_press') && id === 'call_two_man_press') s += 0.5
-    if (coach.focusSchemeTags.includes('cover2') && id === 'call_cover3') s += 0.5
-    if (coach.focusSchemeTags.includes('zone_soft') && id === 'call_soft_zone') s += 0.5
-    if (oppOff && COUNTER_MATRIX[oppOff]?.[id] !== undefined) s -= COUNTER_MATRIX[oppOff][id] * 0.8
+    let s = -defenseAllowed(id, oppOff)
+    if (id === 'call_blitz_arena') s += (rush - cover) / 40
+    if (id === 'call_two_man_press' || id === 'call_man_double') s += (cover - 60) / 50
+    if (id === 'call_cover3' || id === 'call_soft_zone') s += (cover - rush) / 50
+    if (coach.focusSchemeTags.includes('pressure') && id === 'call_blitz_arena') s += 0.35
+    if (coach.focusSchemeTags.includes('man_press') && id === 'call_two_man_press') s += 0.35
+    if (coach.focusSchemeTags.includes('cover2') && id === 'call_cover3') s += 0.35
+    if (coach.focusSchemeTags.includes('zone_soft') && id === 'call_soft_zone') s += 0.35
     return { id, s: s + (rng() - 0.5) * noise }
-  })
-  const offense = [...offScores].sort((a, b) => b.s - a.s)[0]!.id
-  const defense = [...defScores].sort((a, b) => b.s - a.s)[0]!.id
-  return {
-    offense: PLAY_CALLS.some((c) => c.id === offense) ? offense : 'call_mesh',
-    defense: PLAY_CALLS.some((c) => c.id === defense) ? defense : 'call_cover3',
-  }
+  }).sort((a, b) => b.s - a.s)
+
+  const keep = <T extends { s: number }>(ranked: T[]) => ranked.filter((row, i) => i === 0 || ranked[0]!.s - row.s <= MIX_GAP).slice(0, 2)
+  const offenseCalls = keep(offScores).map((row) => row.id)
+  const defenseCalls = keep(defScores).map((row) => row.id)
+  return { offense: offenseCalls[0] ?? 'call_mesh', defense: defenseCalls[0] ?? 'call_cover3', offenseCalls, defenseCalls }
 }
 
 function offerScore(coach: CoachState, offer: ShopOffer): number {
@@ -320,7 +351,13 @@ export function runPrepPhase(ctx: PrepContext): PrepContext {
 
   coach = arrangeBoards(coach)
   const calls = pickPlayCalls(coach, ctx.opponent, rng)
-  coach = { ...coach, offensePlayCallId: calls.offense, defensePlayCallId: calls.defense }
+  coach = {
+    ...coach,
+    offensePlayCallId: calls.offense,
+    defensePlayCallId: calls.defense,
+    offensePlayCallIds: calls.offenseCalls,
+    defensePlayCallIds: calls.defenseCalls,
+  }
 
   if (coach.gold < 0) throw new Error('AI gold negative')
   assertPoolNonNegative(pool)

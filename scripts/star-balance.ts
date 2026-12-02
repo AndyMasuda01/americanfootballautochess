@@ -21,7 +21,7 @@ function coach(id: string, roster: string, stars: Stars): CoachState {
   const insts: AthleteInstance[] = ROSTERS[roster]!.map((d, i) => ({ instanceId: `${id}_${d}_${i}`, definitionId: d, stars }))
   const c = arrangeBoards({ ...createCoach(id, id), level: LEVEL, focusSchemeTags: ['short_game', 'zone_soft'], board: { roster: insts, offense: {}, defense: {} } })
   const calls = pickPlayCalls(c)
-  return { ...c, offensePlayCallId: calls.offense, defensePlayCallId: calls.defense }
+  return { ...c, offensePlayCallId: calls.offense, defensePlayCallId: calls.defense, offensePlayCallIds: calls.offenseCalls, defensePlayCallIds: calls.defenseCalls }
 }
 
 function duel(label: string, a: CoachState, b: CoachState): void {

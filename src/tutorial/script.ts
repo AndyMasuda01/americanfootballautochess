@@ -139,8 +139,8 @@ export function currentTutorialStep(state: MatchControllerState): TutorialStep |
       id: 'calls',
       title: defenseCalled ? 'Call the offense' : 'Call the defense',
       body: defenseCalled
-        ? 'Switch to Offense and pick a play. Mesh is on now. Chip runs it from the pocket.'
-        : 'Pick a coverage. Cover 3 is on now. Each card shows the zones and what that call beats.',
+        ? 'Switch to Offense and pick a play. Mesh is on now. Leave on every play you want. Chip runs whichever snap comes up.'
+        : 'Pick a coverage. Cover 3 is on now. Leave on every call you want. Each snap picks one.',
       spotlight: 'playcaller',
     }
   }

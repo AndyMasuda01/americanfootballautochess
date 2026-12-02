@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { seriesPointsThrough, type CombatState } from '../app/matchController.ts'
 import { playSound, setCrowdLevel } from '../audio/sfx.ts'
 import type { TeamColors } from '../data/athleteLooks.ts'
+import { PASSIVES } from '../data/passives.ts'
 import { RULES } from '../data/rules.fixture.ts'
 import { FIELD_CENTER_Y, GOAL_POST } from '../sim/field.ts'
 import type { FieldUnit, PlayResolution } from '../sim/types.ts'
@@ -20,6 +21,9 @@ import { getUi, setUi } from '../ui/uiStore.ts'
 import { stingerColor } from './vfx/Stingers.tsx'
 import { groundClearance, LooseBall, type BallLane } from './ballPhysics.ts'
 import type { ClipName } from './athlete/clips.ts'
+
+/** Scorebug denominator. The longest a series can run, so "Play 1/1" cannot spoil a score or turnover. */
+const SERIES_PLAY_CAP = RULES.maxPlaysPerSeries + Math.max(0, ...PASSIVES.map((p) => p.effects(1).extraSnaps ?? 0))
 
 /** Seconds into the spike clip when the ball leaves the hand (the arm is slamming down). */
 const SPIKE_RELEASE = 0.42
@@ -68,6 +72,11 @@ export type DirectorProps = {
   humanName: string
   kits: { you: TeamColors; opp: TeamColors }
   speed: number
+  /** Series pace. Online locks both series to 1. Solo speeds up the opponent's series. */
+  playbackRate?: number
+  /** Join a game already in progress at this play. */
+  initialPlayIndex?: number
+  initialPt?: number
   paused: boolean
   replays: boolean
   reducedMotion: boolean
@@ -79,15 +88,17 @@ export type DirectorProps = {
   onInfo: (info: CombatInfo) => void
 }
 
-/** Every interception is returned for a defensive score (pick-six); `touchdown` is only set for offensive scores. */
+/** A pick six sets both flags. A tackled interception is a turnover with no points. */
 function scoringTeam(p: PlayResolution): 'offense' | 'defense' | null {
+  if (p.interception && p.touchdown) return 'defense'
   if (p.touchdown || p.fgMade) return 'offense'
-  if (p.interception || p.safety) return 'defense'
+  if (p.safety) return 'defense'
   return null
 }
 
 function resultText(p: PlayResolution): string {
-  if (p.interception) return 'PICK SIX'
+  if (p.interception && p.touchdown) return 'PICK SIX'
+  if (p.interception) return 'INTERCEPTION'
   if (p.touchdown) return 'TOUCHDOWN'
   if (p.fgAttempt) return p.fgMade ? 'FIELD GOAL GOOD' : 'FIELD GOAL NO GOOD'
   if (p.fumble) return 'FUMBLE'
@@ -133,9 +144,9 @@ export function CombatDirector(props: DirectorProps) {
   const humanOnOffense = combat.step === 'human-offense'
   const offenseTeam = humanOnOffense ? props.kits.you : props.kits.opp
   const defenseTeam = humanOnOffense ? props.kits.opp : props.kits.you
-  const rate = humanOnOffense ? 1 : RULES.presentation.opponentSeriesRate
-  // The parent keys this component per series, so play index always starts at 0.
-  const [playIndex, setPlayIndex] = useState(0)
+  const rate = props.playbackRate ?? (humanOnOffense ? 1 : RULES.presentation.opponentSeriesRate)
+  const startPlay = Math.max(0, Math.min(props.initialPlayIndex ?? 0, Math.max(0, series.plays.length - 1)))
+  const [playIndex, setPlayIndex] = useState(startPlay)
   const play = series.plays[Math.min(playIndex, series.plays.length - 1)]!
 
   const groupRef = useRef<THREE.Group>(null)
@@ -157,10 +168,21 @@ export function CombatDirector(props: DirectorProps) {
 
   const clock = useRef({ pt: 0, freeze: 0, fired: new Set<number>(), lastSeg: '' as Segment | '', punchUntil: -1, qbUntil: -1, done: false })
   useEffect(() => {
-    clock.current = { pt: 0, freeze: 0, fired: new Set(), lastSeg: '', punchUntil: -1, qbUntil: -1, done: false }
+    const resume = playIndex === startPlay ? Math.max(0, props.initialPt ?? 0) : 0
+    const fired = new Set<number>()
+    if (resume > 0) {
+      const seg = segmentAt(timeline, resume)
+      let simT = 0
+      if (seg.name === 'live') simT = Math.min(play.duration, seg.local * rate)
+      else if (seg.name !== 'presnap') simT = play.duration
+      beats.forEach((b, i) => {
+        if (b.t <= simT + 1e-6) fired.add(i)
+      })
+    }
+    clock.current = { pt: resume, freeze: 0, fired, lastSeg: '', punchUntil: -1, qbUntil: -1, done: false }
     trailPts.current = []
     Object.assign(phys.current, { active: false, spiked: false, lastT: 0, spin: 0 })
-  }, [play])
+  }, [play, playIndex, startPlay, props.initialPt, timeline, beats, rate])
 
   // Actor lifecycle: one actor per unit uid in the series; hide units not in this play.
   useEffect(() => {
@@ -202,7 +224,7 @@ export function CombatDirector(props: DirectorProps) {
     offenseName: humanOnOffense ? props.humanName : combat.opponentName,
     defenseName: humanOnOffense ? combat.opponentName : props.humanName,
     playIndex,
-    playCount: series.plays.length,
+    playCount: SERIES_PLAY_CAP,
     down: play.startState.down,
     toGo: play.startState.yardsToGo,
     ballOn: play.startState.fieldPosition,

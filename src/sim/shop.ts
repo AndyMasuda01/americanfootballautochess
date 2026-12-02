@@ -6,7 +6,7 @@ import { copiesInStar, mergeAll, wouldUpgradeTo, type MergeEvent } from './merge
 import { passiveTotals } from './passives.ts'
 import { buyFromPool, poolAvailable } from './pool.ts'
 import { createRng, type Rng } from './rng.ts'
-import type { AthleteInstance, CoachState, CostTier, PoolState, ShopOffer, ShopState } from './types.ts'
+import type { AthleteInstance, CoachState, CostTier, PoolState, ShopOffer, ShopState, Side } from './types.ts'
 
 // ---------------------------------------------------------------------------
 // Income
@@ -159,7 +159,7 @@ export type BuyResult =
   | { coach: CoachState; shop: ShopState; pool: PoolState; instance: AthleteInstance; merges: MergeEvent[]; error?: undefined }
   | { error: BuyError }
 
-export function buyOffer(coach: CoachState, shop: ShopState, pool: PoolState, offerId: string): BuyResult {
+export function buyOffer(coach: CoachState, shop: ShopState, pool: PoolState, offerId: string, side?: Side): BuyResult {
   const index = shop.offers.findIndex((o) => o?.offerId === offerId)
   const offer = index >= 0 ? shop.offers[index] : null
   if (!offer) return { error: 'offer_not_found' }
@@ -178,7 +178,7 @@ export function buyOffer(coach: CoachState, shop: ShopState, pool: PoolState, of
     gold: coach.gold - offer.cost,
     board: { ...coach.board, roster: [...coach.board.roster, instance] },
   }
-  const merged = mergeAll(bought)
+  const merged = mergeAll(bought, side)
   const offers = [...shop.offers]
   offers[index] = null
   return {

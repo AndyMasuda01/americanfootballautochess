@@ -5,14 +5,15 @@ import { matchReducer, type MatchAction } from '../app/matchReducer.ts'
 import { alignPrepClock, isServerCommand } from '../online/session.ts'
 import type { PrepCommand } from '../online/protocol.ts'
 import { clearSave, loadMatch, saveMatch } from '../app/save.ts'
-import { ArenaScene } from '../arena/ArenaScene.tsx'
+import { ArenaScene, type ArenaPlayback } from '../arena/ArenaScene.tsx'
 import type { CombatInfo } from '../arena/CombatDirector.tsx'
 import { FxBus } from '../arena/fxBus.ts'
 import type { ScoreboardData } from '../arena/Stadium.tsx'
 import { playSound, stopCrowd } from '../audio/sfx.ts'
 import { teamFor } from '../data/teams.ts'
 import { AthleteTooltip } from './AthleteTooltip.tsx'
-import { CombatHud, CombatLog, PlayerList, Synergies, TipCard, TopBar } from './hud/Panels.tsx'
+import { CombatHud, CombatLog, PlayerList, Synergies, TipCard, TopBar, WatchBar } from './hud/Panels.tsx'
+import { cursorAt, liveBout, openingWatch, pairingId, type WatchBout, type WatchSel } from '../online/watch.ts'
 import { PassiveOfferModal } from './hud/PassiveOffer.tsx'
 import { PlayCallChips, PlayCallerDrawer } from './hud/PlayCaller.tsx'
 import { ShopBar } from './hud/ShopBar.tsx'
@@ -30,9 +31,11 @@ declare global {
 export type OnlineMatch = {
   sendCommand: (action: PrepCommand) => void
   sendDone: () => void
-  /** Latest authoritative view. Presentation playback stays local during combat. */
+  /** Latest authoritative view. Your playback stays local until the server opens prep. */
   synced: MatchControllerState
   serverNow: number
+  bouts: WatchBout[]
+  combatStartedAt: number | null
 }
 
 function withLocalView(cur: MatchControllerState, next: MatchControllerState): MatchControllerState {
@@ -84,7 +87,28 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
   useEffect(() => {
     stateRef.current = state
   }, [state])
-  const held = useRef<MatchControllerState | null>(null)
+  const [watch, setWatch] = useState<WatchSel | null>(null)
+  const [holding, setHolding] = useState(false)
+  const watchRef = useRef<WatchSel | null>(null)
+  const boutsRef = useRef<WatchBout[]>([])
+  boutsRef.current = online?.bouts ?? []
+  const clock = useRef<{ startedAt: number; localStart: number } | null>(null)
+  if (online?.combatStartedAt != null) {
+    if (!clock.current || clock.current.startedAt !== online.combatStartedAt) {
+      const elapsedAtSnap = Math.max(0, online.serverNow - online.combatStartedAt)
+      clock.current = { startedAt: online.combatStartedAt, localStart: Date.now() - elapsedAtSnap }
+    }
+  } else if (state.phase !== 'combat') clock.current = null
+  const elapsedNow = () => (clock.current ? Math.max(0, Date.now() - clock.current.localStart) : 0)
+  const elapsedRef = useRef(elapsedNow)
+  elapsedRef.current = elapsedNow
+  const opened = online && state.phase === 'combat' ? openingWatch(state.match.round, state.combat, online.bouts, elapsedNow()) : null
+  const watchLive = watch?.round === state.match.round ? watch : opened
+  if (watchLive && watch?.round !== watchLive.round) {
+    watchRef.current = watchLive
+    setWatch(watchLive)
+    if (holding) setHolding(false)
+  } else watchRef.current = watchLive
   const dispatch = useCallback(
     (a: MatchAction) => {
       if (online && isServerCommand(a)) {
@@ -96,13 +120,27 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
         return
       }
       if (online && (a.type === 'seriesDone' || a.type === 'skipCombat')) {
-        const cur = stateRef.current
-        if (a.type === 'seriesDone' && cur.phase === 'combat' && cur.combat?.step === 'human-offense') {
-          rawDispatch(a)
+        if (a.type === 'skipCombat') return
+        const w = watchRef.current
+        if (!w) return
+        if (w.step === 'human-offense') {
+          const next: WatchSel = { ...w, step: 'opponent-offense', playIndex: 0, pt: 0, gen: w.gen + 1 }
+          watchRef.current = next
+          setWatch(next)
+          setHolding(false)
           return
         }
-        online.sendDone()
-        rawDispatch({ type: 'presentResult' })
+        const elapsed = elapsedRef.current()
+        const nxt = liveBout(boutsRef.current, elapsed, w.id)
+        const cur = nxt ? cursorAt(nxt.combat, elapsed) : null
+        if (nxt && cur && !cur.done) {
+          const next: WatchSel = { round: w.round, id: nxt.id, mine: false, step: cur.step, playIndex: cur.playIndex, pt: cur.pt, gen: w.gen + 1 }
+          watchRef.current = next
+          setWatch(next)
+          setHolding(false)
+          return
+        }
+        setHolding(true)
         return
       }
       if (tutorialRef.current) {
@@ -119,20 +157,11 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
     const cur = stateRef.current
     const next = alignPrepClock(online.synced, online.serverNow)
     if (cur.phase === 'combat' && next.phase === 'combat' && cur.match.round === next.match.round) return
-    if (cur.phase === 'combat' && next.phase !== 'combat') {
-      held.current = next
-      return
-    }
-    held.current = null
     rawDispatch({ type: 'load', state: withLocalView(cur, next) })
   }, [online])
   useEffect(() => {
-    if (!online || state.phase === 'combat') return
-    const next = held.current
-    if (!next) return
-    held.current = null
-    rawDispatch({ type: 'load', state: withLocalView(stateRef.current, next) })
-  }, [online, state.phase])
+    if (state.phase !== 'combat') setHolding(false)
+  }, [state.phase])
   const bus = useMemo(() => new FxBus(), [])
   const [latestCombatInfo, setCombatInfo] = useState<CombatInfo | null>(null)
   const combatInfo = state.phase === 'combat' ? latestCombatInfo : null
@@ -238,18 +267,58 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
     return () => window.removeEventListener('keydown', onKey)
   }, [dispatch])
 
-  const opponentName = state.combat?.opponentName ?? ''
-  const yourTeam = teamFor(state.humanId, state.humanId, state.match.matchSeed)
-  const opponentTeam = state.combat ? teamFor(state.combat.opponentId, state.humanId, state.match.matchSeed) : null
-  const liveScore = useMemo(() => (combatInfo && state.combat ? liveRoundScore(state.combat, combatInfo.step, combatInfo.points) : null), [combatInfo, state.combat])
+  const activeBout = online?.bouts.find((b) => b.id === watchLive?.id) ?? null
+  // Every screen plays side A, then side B, so both coaches are on the same snap.
+  const shownCombat =
+    state.phase !== 'combat' ? null : online ? (activeBout && watchLive ? { ...activeBout.combat, step: watchLive.step } : null) : state.combat
+  const playback: ArenaPlayback | null =
+    online && shownCombat && watchLive && activeBout
+      ? {
+          combat: shownCombat,
+          speed: 1,
+          replays: true,
+          playbackRate: 1,
+          playIndex: watchLive.playIndex,
+          pt: watchLive.pt,
+          gen: watchLive.gen,
+          humanName: activeBout.aName,
+          homeId: activeBout.aId,
+          awayId: activeBout.bId,
+        }
+      : null
+  const pickWatch = (id: string) => {
+    if (!online || state.phase !== 'combat') return
+    const elapsed = elapsedNow()
+    const bout = online.bouts.find((b) => b.id === id)
+    if (!bout) return
+    const cur = cursorAt(bout.combat, elapsed)
+    const ownId = state.combat ? pairingId(state.combat.pairing.aId, state.combat.pairing.bId) : null
+    const mine = id === ownId
+    const gen = (watchLive?.gen ?? 0) + 1
+    const next: WatchSel = cur.done
+      ? { round: state.match.round, id, mine, step: 'human-offense', playIndex: 0, pt: 0, gen }
+      : { round: state.match.round, id, mine, step: cur.step, playIndex: cur.playIndex, pt: cur.pt, gen }
+    watchRef.current = next
+    setWatch(next)
+    setHolding(false)
+  }
+  const seed = state.match.matchSeed
+  const yourTeam = teamFor(state.humanId, state.humanId, seed)
+  const homeId = playback?.homeId ?? state.humanId
+  const awayId = playback?.awayId ?? shownCombat?.opponentId ?? null
+  const homeTeam = teamFor(homeId, state.humanId, seed)
+  const awayTeam = awayId ? teamFor(awayId, state.humanId, seed) : null
+  const homeName = activeBout?.aName ?? human.displayName
+  const awayName = activeBout?.bName ?? shownCombat?.opponentName ?? ''
+  const liveScore = useMemo(() => (combatInfo && shownCombat ? liveRoundScore(shownCombat, combatInfo.step, combatInfo.points) : null), [combatInfo, shownCombat])
   const scoreboard = useMemo<ScoreboardData>(() => {
-    if (combatInfo && liveScore && opponentTeam) {
+    if (combatInfo && liveScore && awayTeam) {
       const ord = ['', '1ST', '2ND', '3RD', '4TH'][combatInfo.down] ?? ''
       return {
-        home: human.displayName,
-        away: opponentName,
-        homeColor: yourTeam.label,
-        awayColor: opponentTeam.label,
+        home: homeName,
+        away: awayName,
+        homeColor: homeTeam.label,
+        awayColor: awayTeam.label,
         homeScore: liveScore.you,
         awayScore: liveScore.opp,
         down: `${ord} & ${Math.max(1, Math.round(combatInfo.toGo))}`,
@@ -266,7 +335,7 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
       down: 'HP • ROUND',
       clock: state.phase === 'prep' ? 'PREP' : '',
     }
-  }, [combatInfo, liveScore, opponentTeam, yourTeam, human, opponentName, state.match.round, state.phase])
+  }, [combatInfo, liveScore, awayTeam, homeTeam, yourTeam, human, homeName, awayName, state.match.round, state.phase])
 
   const leave = () => {
     setUi({ paused: false })
@@ -283,7 +352,7 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
 
   return (
     <div className="match" data-testid="match" data-phase={state.phase}>
-      <ArenaScene state={state} dispatch={dispatch} bus={bus} paused={paused || settingsOpen} scoreboard={scoreboard} onCombatInfo={setCombatInfo} />
+      <ArenaScene state={state} dispatch={dispatch} bus={bus} paused={paused || settingsOpen} scoreboard={scoreboard} onCombatInfo={setCombatInfo} playback={playback} />
       <FlashOverlay bus={bus} />
       <div className="hud">
         {inPrep && (
@@ -310,8 +379,18 @@ export default function MatchPage({ online }: { online?: OnlineMatch } = {}) {
         {inPrep && state.passiveOffer && !paused && !settingsOpen && <PassiveOfferModal offer={state.passiveOffer} owned={human.passives} dispatch={dispatch} />}
         <PlayerList state={state} opponentId={null} hidden={state.phase === 'combat'} lockScout={tutorial} />
         {state.phase === 'combat' && (
-          <CombatHud info={combatInfo} score={liveScore} yourTeam={yourTeam} opponentTeam={opponentTeam} dispatch={dispatch} canSkip={!tutorial || seenSnap.current} />
+          <CombatHud
+            info={combatInfo}
+            score={liveScore}
+            yourTeam={homeTeam}
+            opponentTeam={awayTeam}
+            dispatch={dispatch}
+            canSkip={!tutorial || seenSnap.current}
+            spectator={!!online}
+            showControls={!online}
+          />
         )}
+        {online && state.phase === 'combat' && <WatchBar bouts={online.bouts} activeId={watchLive?.id ?? null} holding={holding} onPick={pickWatch} />}
         {inPrep && !playCallerOpen && <CombatLog log={state.log} />}
         <AthleteTooltip coaches={state.match.coaches} side={state.placementSide} units={combatInfo?.units} />
       </div>

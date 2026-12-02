@@ -1,4 +1,4 @@
-import type { AthleteInstance, BoardState, CoachState } from './types.ts'
+import type { AthleteInstance, BoardState, CoachState, Hex, Side } from './types.ts'
 
 export type MergeEvent = { definitionId: string; stars: 2 | 3; instanceId: string }
 
@@ -18,13 +18,36 @@ function copiesToMerge(stars: 1 | 2): number {
   return stars === 1 ? 3 : 2
 }
 
+function hexOn(board: BoardState, side: Side, id: string): Hex | undefined {
+  return board[side][id]
+}
+
+/** The upgrade occupies one hex: the side being viewed, if any copy in the merge stood there. */
+function landingBoards(board: BoardState, keeperId: string, others: AthleteInstance[], prefer?: Side): Pick<BoardState, 'offense' | 'defense'> {
+  const offense = { ...board.offense }
+  const defense = { ...board.defense }
+  for (const o of others) {
+    delete offense[o.instanceId]
+    delete defense[o.instanceId]
+  }
+  const hexFor = (side: Side): Hex | undefined =>
+    hexOn(board, side, keeperId) ?? others.map((o) => hexOn(board, side, o.instanceId)).find((hex) => hex !== undefined)
+  const order: Side[] = prefer ? [prefer, prefer === 'offense' ? 'defense' : 'offense'] : ['offense', 'defense']
+  const side = order.find((s) => hexFor(s))
+  delete offense[keeperId]
+  delete defense[keeperId]
+  if (side === 'offense') offense[keeperId] = hexFor('offense')!
+  else if (side === 'defense') defense[keeperId] = hexFor('defense')!
+  return { offense, defense }
+}
+
 /**
  * Three 1-stars become a 2-star. Two 2-stars become a 3-star.
- * The upgrade stays on one side. A copy that was covering the other side is consumed,
- * so six copies become one 3-star, not a 3-star playing both ways.
+ * The upgrade lands on one side — the board being viewed, when a merged copy stood there —
+ * so six copies become one 3-star instead of a star on both sides.
  * Cascades in the same pass.
  */
-export function mergeAll(coach: CoachState): { coach: CoachState; merges: MergeEvent[] } {
+export function mergeAll(coach: CoachState, prefer?: Side): { coach: CoachState; merges: MergeEvent[] } {
   let board = coach.board
   const merges: MergeEvent[] = []
 
@@ -46,20 +69,7 @@ export function mergeAll(coach: CoachState): { coach: CoachState; merges: MergeE
       .slice(0, take)
     const keeper = chosen[0]!
     const others = chosen.slice(1)
-    const offense = { ...board.offense }
-    const defense = { ...board.defense }
-    const donorOffense = others.map((o) => board.offense[o.instanceId]).find((hex) => hex !== undefined)
-    const donorDefense = others.map((o) => board.defense[o.instanceId]).find((hex) => hex !== undefined)
-    for (const o of others) {
-      delete offense[o.instanceId]
-      delete defense[o.instanceId]
-    }
-    // One body. If he was covering both sides, the new star keeps offense and leaves defense.
-    if (offense[keeper.instanceId] && defense[keeper.instanceId]) delete defense[keeper.instanceId]
-    else if (!offense[keeper.instanceId] && !defense[keeper.instanceId]) {
-      if (donorOffense) offense[keeper.instanceId] = donorOffense
-      else if (donorDefense) defense[keeper.instanceId] = donorDefense
-    }
+    const { offense, defense } = landingBoards(board, keeper.instanceId, others, prefer)
 
     const stars = (keeper.stars + 1) as 2 | 3
     const otherIds = new Set(others.map((o) => o.instanceId))

@@ -57,6 +57,18 @@ describe('buy / sell regression', () => {
     expect(human.board.roster).toHaveLength(1)
     expect(human.gold).toBe(20 - offer.cost - RULES.rerollCost)
     expect(human.offensePlayCallId).toBe('call_four_verts')
+    expect(human.offensePlayCallIds).toEqual(['call_mesh', 'call_four_verts'])
+  })
+
+  it('leaves at least one call on, and a second click removes the extra one', () => {
+    const s0 = fresh()
+    const added = run(s0, { type: 'setCall', side: 'defense', playCallId: 'call_blitz_arena' })
+    expect(humanCoach(added).defensePlayCallIds).toEqual(['call_cover3', 'call_blitz_arena'])
+    const kept = run(added, { type: 'setCall', side: 'defense', playCallId: 'call_cover3' })
+    expect(humanCoach(kept).defensePlayCallIds).toEqual(['call_blitz_arena'])
+    expect(humanCoach(kept).defensePlayCallId).toBe('call_blitz_arena')
+    const stuck = run(kept, { type: 'setCall', side: 'defense', playCallId: 'call_blitz_arena' })
+    expect(humanCoach(stuck).defensePlayCallIds).toEqual(['call_blitz_arena'])
   })
 
   it('selling refunds gold and returns the copy to the pool', () => {

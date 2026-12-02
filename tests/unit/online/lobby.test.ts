@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { OnlineRoom, type WireSnapshot } from '../../../src/online/authority.ts'
+import { RULES } from '../../../src/data/rules.fixture.ts'
 import { PROTOCOL_VERSION } from '../../../src/online/protocol.ts'
+import { liveBout } from '../../../src/online/watch.ts'
 
 const NOW = 1_700_000_000_000
 
@@ -98,14 +100,34 @@ describe('online lobby', () => {
     expect(snap(outs, 'c2').state?.combat?.result).toBeTruthy()
   })
 
-  it('returns the lobby to prep without waiting for done-watching', () => {
+  it('waits out every human game, then starts a full prep clock for both coaches', () => {
     const room = boot()
-    const ends = snap(room.snapshots(NOW), 'c1').state!.prepEndsAt!
-    room.tick(ends)
-    const outs = room.tick(ends + 1000)
-    const view = snap(outs, 'c1').state!
-    expect(view.phase).toBe('prep')
-    expect(view.match.round).toBe(2)
-    expect(view.prepEndsAt).toBeGreaterThan(ends + 1000)
+    const prepEnds = snap(room.snapshots(NOW), 'c1').state!.prepEndsAt!
+    const started = room.tick(prepEnds)
+    const view = snap(started, 'c1')
+    const humans = new Set(['p0', 'p1'])
+    expect(view.state?.phase).toBe('combat')
+    expect(view.bouts.length).toBeGreaterThan(0)
+    expect(view.bouts.every((b) => humans.has(b.aId) || humans.has(b.bId))).toBe(true)
+    expect(view.combatEndsAt).toBeGreaterThan(prepEnds + 1000)
+    room.tick(prepEnds + 1000)
+    expect(snap(room.snapshots(prepEnds + 1000), 'c1').state?.phase).toBe('combat')
+    const done = room.tick(view.combatEndsAt!)
+    const you = snap(done, 'c1')
+    const them = snap(done, 'c2')
+    expect(you.state?.phase).toBe('prep')
+    expect(you.state?.match.round).toBe(2)
+    expect(you.state?.prepEndsAt).toBe(view.combatEndsAt! + RULES.prepTimerMs)
+    expect(them.state?.prepEndsAt).toBe(you.state?.prepEndsAt)
+    expect(you.bouts).toEqual([])
+  })
+
+  it('picks the human game with the most time left', () => {
+    const bouts = [
+      { id: 'short', durationMs: 10_000 },
+      { id: 'long', durationMs: 40_000 },
+    ]
+    expect(liveBout(bouts, 9_000, 'short')?.id).toBe('long')
+    expect(liveBout(bouts, 39_600, null)).toBeNull()
   })
 })

@@ -2,6 +2,7 @@ import { initMatch, runAiPassives, runAiPrep } from '../ai/headlessMatch.ts'
 import { ATHLETE_BY_ID } from '../data/athletes.ts'
 import { PASSIVE_BY_ID } from '../data/passives.ts'
 import { RULES } from '../data/rules.fixture.ts'
+import { selectedCalls } from '../sim/calls.ts'
 import { dropOnBench, placeOnHex, removeFromSide } from '../sim/formation.ts'
 import { boardCap, offerSeed, offeringForRound, pickPassive, rollOffer, type PassiveOffer } from '../sim/passives.ts'
 import { buyXp as buyXpOp } from '../sim/leveling.ts'
@@ -50,9 +51,10 @@ export function seriesPointsThrough(series: SeriesResult, plays: number): Series
   let offense = 0
   let defense = 0
   for (const p of series.plays.slice(0, plays)) {
-    if (p.touchdown) offense += RULES.points.td
+    if (p.interception) {
+      if (p.touchdown) defense += RULES.points.defTd
+    } else if (p.touchdown) offense += RULES.points.td
     else if (p.fgMade) offense += RULES.points.fg
-    else if (p.interception) defense += RULES.points.defTd
     else if (p.safety) defense += RULES.points.safety
   }
   return { offense, defense }
@@ -263,7 +265,7 @@ export function choosePassive(state: MatchControllerState, id: string): MatchCon
 
 export function buyFromShop(state: MatchControllerState, offerId: string): MatchControllerState {
   if (state.phase !== 'prep') return state
-  const res = buyOffer(humanCoach(state), state.shop, state.match.pool, offerId)
+  const res = buyOffer(humanCoach(state), state.shop, state.match.pool, offerId, state.placementSide)
   if (res.error) return { ...state, message: buyErrorText(res.error) }
   const name = ATHLETE_BY_ID[res.instance.definitionId]?.displayName ?? 'Athlete'
   const mergeText = res.merges.length ? ` ${res.merges.map((m) => `${'★'.repeat(m.stars)} upgrade!`).join(' ')}` : ''
@@ -363,7 +365,13 @@ export function arrangeBench(state: MatchControllerState, side: Side, instanceId
 
 export function setPlayCall(state: MatchControllerState, side: Side, playCallId: string): MatchControllerState {
   const human = humanCoach(state)
-  return withHuman(state, side === 'offense' ? { ...human, offensePlayCallId: playCallId } : { ...human, defensePlayCallId: playCallId })
+  const current = selectedCalls(human, side)
+  const on = current.includes(playCallId)
+  if (on && current.length === 1) return state
+  const next = on ? current.filter((id) => id !== playCallId) : [...current, playCallId]
+  const primary = on ? next[0]! : playCallId
+  if (side === 'offense') return withHuman(state, { ...human, offensePlayCallId: primary, offensePlayCallIds: next })
+  return withHuman(state, { ...human, defensePlayCallId: primary, defensePlayCallIds: next })
 }
 
 // ---------------------------------------------------------------------------

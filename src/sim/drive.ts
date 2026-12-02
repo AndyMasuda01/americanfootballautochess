@@ -1,5 +1,5 @@
-import { NEUTRAL_DEFENSE_CALL, NEUTRAL_OFFENSE_CALL, PLAY_CALL_BY_ID } from '../data/playCalls.ts'
 import { RULES } from '../data/rules.fixture.ts'
+import { pickSeriesCall } from './calls.ts'
 import { GOAL_X } from './field.ts'
 import { buildLineup, kickerRating } from './lineup.ts'
 import { passiveTotals } from './passives.ts'
@@ -27,13 +27,8 @@ export function inFieldGoalRange(ps: PlayState, rangeBonus = 0): boolean {
  * range, the series ends with a closing field goal try.
  */
 export function runSeries(input: SeriesInput): SeriesResult {
-  const offCall = PLAY_CALL_BY_ID[input.offenseCoach.offensePlayCallId] ?? NEUTRAL_OFFENSE_CALL
-  const defCall = PLAY_CALL_BY_ID[input.defenseCoach.defensePlayCallId] ?? NEUTRAL_DEFENSE_CALL
   const offPassives = passiveTotals(input.offenseCoach)
-  const offenseMods = teamModsFor(input.offenseCoach.board, 'offense', offCall.modifiers, offPassives)
-  const defenseMods = teamModsFor(input.defenseCoach.board, 'defense', defCall.modifiers, passiveTotals(input.defenseCoach))
-  const offense = buildLineup(input.offenseCoach, 'offense', offenseMods)
-  const defense = buildLineup(input.defenseCoach, 'defense', defenseMods)
+  const defPassives = passiveTotals(input.defenseCoach)
   const kicker = kickerRating(input.offenseCoach)
   const maxPlays = RULES.maxPlaysPerSeries + offPassives.extraSnaps
   const inRange = (ps: PlayState) => inFieldGoalRange(ps, offPassives.fgRange)
@@ -45,11 +40,15 @@ export function runSeries(input: SeriesInput): SeriesResult {
   let ended = false
 
   const run = (mode: 'normal' | 'fg') => {
+    const offCall = pickSeriesCall(input.offenseCoach, 'offense', input.seed, plays.length)
+    const defCall = pickSeriesCall(input.defenseCoach, 'defense', input.seed, plays.length)
+    const offenseMods = teamModsFor(input.offenseCoach.board, 'offense', offCall.modifiers, offPassives)
+    const defenseMods = teamModsFor(input.defenseCoach.board, 'defense', defCall.modifiers, defPassives)
     const res = resolvePlay({
       seed: input.seed,
       playIndex: plays.length,
-      offense,
-      defense,
+      offense: buildLineup(input.offenseCoach, 'offense', offenseMods),
+      defense: buildLineup(input.defenseCoach, 'defense', defenseMods),
       offenseMods,
       defenseMods,
       offenseCall: offCall,
@@ -70,11 +69,11 @@ export function runSeries(input: SeriesInput): SeriesResult {
       break
     }
     const res = run('normal')
-    if (res.touchdown) {
-      offensePoints += RULES.points.td
+    if (res.interception) {
+      if (res.touchdown) defensePoints += RULES.points.defTd
       ended = true
-    } else if (res.interception) {
-      defensePoints += RULES.points.defTd
+    } else if (res.touchdown) {
+      offensePoints += RULES.points.td
       ended = true
     } else if (res.turnover) {
       ended = true
