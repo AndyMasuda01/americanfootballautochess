@@ -943,11 +943,18 @@ button {
   display: grid;
   place-items: center;
   overflow: hidden;
+  padding-top: 10px;
   background: radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--tier) 55%, transparent), transparent 70%);
 }
 .card__art img {
+  width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
+  object-position: center top;
+  transform: scale(1.16);
+  transform-origin: center top;
   filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.5));
 }
 .card__mono {
