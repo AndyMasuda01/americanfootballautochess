@@ -11,7 +11,7 @@ import type { Hex, Side } from '../sim/types.ts'
 import { useUi } from '../ui/uiStore.ts'
 import { makeCameraIntent, CameraRig, type CameraIntent } from './CameraRig.tsx'
 import { CombatDirector, type CombatInfo } from './CombatDirector.tsx'
-import { benchSlotToWorld, hexToWorld } from './coords.ts'
+import { benchSlotToWorld, hexToWorld, PREP_FIELD_SHIFT } from './coords.ts'
 import { Field } from './Field.tsx'
 import type { FxBus } from './fxBus.ts'
 import { PrepBoard, type PrepActions } from './PrepBoard.tsx'
@@ -125,7 +125,7 @@ export function ArenaScene({ state, dispatch, bus, paused, scoreboard, onCombatI
       className="arena-canvas"
       dpr={preset.dpr}
       gl={{ antialias: preset.antialias && !preset.postprocessing, powerPreference: 'high-performance' }}
-      camera={{ position: [-34, 33, 0], fov: 40, near: 0.5, far: 700 }}
+      camera={{ position: [-34 + PREP_FIELD_SHIFT, 33, 0], fov: 40, near: 0.5, far: 700 }}
       onPointerMissed={() => state.phase === 'prep' && state.selectedId && dispatch({ type: 'select', instanceId: null })}
     >
       <color attach="background" args={['#0c0f2a']} />

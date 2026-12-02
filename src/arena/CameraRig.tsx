@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { FIELD_CENTER_Y, GOAL_POST } from '../sim/field.ts'
-import { fieldToWorld } from './coords.ts'
+import { fieldToWorld, PREP_FIELD_SHIFT } from './coords.ts'
 import type { FxBus } from './fxBus.ts'
 
 export type CameraMode = 'prep' | 'broadcast' | 'follow' | 'punch' | 'orbit' | 'replay' | 'goal' | 'qb' | 'summary'
@@ -22,8 +22,8 @@ function shot(intent: CameraIntent, aspect: number): { pos: THREE.Vector3; look:
   const narrow = aspect < 1.2 ? 1.35 : 1
   switch (intent.mode) {
     case 'prep':
-      desiredPos.set(-34 * narrow, 33 * narrow, 0)
-      desiredLook.set(0.5, 0, 0)
+      desiredPos.set(-34 * narrow + PREP_FIELD_SHIFT, 33 * narrow, 0)
+      desiredLook.set(0.5 + PREP_FIELD_SHIFT, 0, 0)
       return { pos: desiredPos, look: desiredLook, fov: 40, stiffness: 3 }
     case 'summary':
       desiredPos.set(-20, 34, -40)

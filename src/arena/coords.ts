@@ -17,14 +17,17 @@ export function playToWorld(x: number, y: number): [number, number] {
 }
 
 // ---------------------------------------------------------------------------
-// Prep board: a regular hex grid laid on the turf around midfield.
+// Prep board: a regular hex grid on the 30, twenty yards back from midfield so the GFL shield stays upfield of the tiles.
 
 export const HEX_RADIUS = 2.55
 const HEX_W = Math.sqrt(3) * HEX_RADIUS
 const HEX_ROW_STEP = 1.5 * HEX_RADIUS
 
+/** Yards toward the near goal from the old midfield framing. The 50 is world x 0, so this lands the board on the 30. */
+export const PREP_FIELD_SHIFT = -20
+
 /** Board center in world space (rows extend toward the camera at -X). */
-export const BOARD_ORIGIN: [number, number] = [2, 0]
+export const BOARD_ORIGIN: [number, number] = [2 + PREP_FIELD_SHIFT, 0]
 
 /** Row 0 is the front (line of scrimmage side, far from the camera); row 3 is closest to the camera. */
 export function hexToWorld(h: Hex): [number, number] {
