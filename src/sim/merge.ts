@@ -20,7 +20,8 @@ function copiesToMerge(stars: 1 | 2): number {
 
 /**
  * Three 1-stars become a 2-star. Two 2-stars become a 3-star.
- * The merged athlete keeps any board positions the originals held (offense and defense separately).
+ * The upgrade stays on one side. A copy that was covering the other side is consumed,
+ * so six copies become one 3-star, not a 3-star playing both ways.
  * Cascades in the same pass.
  */
 export function mergeAll(coach: CoachState): { coach: CoachState; merges: MergeEvent[] } {
@@ -47,13 +48,17 @@ export function mergeAll(coach: CoachState): { coach: CoachState; merges: MergeE
     const others = chosen.slice(1)
     const offense = { ...board.offense }
     const defense = { ...board.defense }
-
-    for (const side of [offense, defense]) {
-      if (!side[keeper.instanceId]) {
-        const donor = others.find((o) => side[o.instanceId])
-        if (donor) side[keeper.instanceId] = side[donor.instanceId]!
-      }
-      for (const o of others) delete side[o.instanceId]
+    const donorOffense = others.map((o) => board.offense[o.instanceId]).find((hex) => hex !== undefined)
+    const donorDefense = others.map((o) => board.defense[o.instanceId]).find((hex) => hex !== undefined)
+    for (const o of others) {
+      delete offense[o.instanceId]
+      delete defense[o.instanceId]
+    }
+    // One body. If he was covering both sides, the new star keeps offense and leaves defense.
+    if (offense[keeper.instanceId] && defense[keeper.instanceId]) delete defense[keeper.instanceId]
+    else if (!offense[keeper.instanceId] && !defense[keeper.instanceId]) {
+      if (donorOffense) offense[keeper.instanceId] = donorOffense
+      else if (donorDefense) defense[keeper.instanceId] = donorDefense
     }
 
     const stars = (keeper.stars + 1) as 2 | 3

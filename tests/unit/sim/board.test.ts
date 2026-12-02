@@ -130,6 +130,64 @@ describe('star merge', () => {
     expect(Object.values(coach.board.offense)).toEqual([{ col: 0, row: 0 }])
   })
 
+  it('a copy on the other side is consumed instead of promoted', () => {
+    const roster: AthleteInstance[] = [
+      { instanceId: 'off', definitionId: 'wr_lane', stars: 1 },
+      { instanceId: 'def', definitionId: 'wr_lane', stars: 1 },
+      { instanceId: 'bench', definitionId: 'wr_lane', stars: 1 },
+    ]
+    const { coach } = mergeAll({
+      ...createCoach('x', 'X'),
+      board: {
+        roster,
+        offense: { off: { col: 0, row: 0 } },
+        defense: { def: { col: 0, row: 2 } },
+      },
+    })
+    expect(coach.board.roster).toEqual([{ instanceId: 'off', definitionId: 'wr_lane', stars: 2 }])
+    expect(coach.board.offense).toEqual({ off: { col: 0, row: 0 } })
+    expect(coach.board.defense).toEqual({})
+  })
+
+  it('upgrading a two-way athlete leaves the new star on one side', () => {
+    const roster: AthleteInstance[] = [
+      { instanceId: 'both', definitionId: 'cb_finn', stars: 1 },
+      { instanceId: 'b', definitionId: 'cb_finn', stars: 1 },
+      { instanceId: 'c', definitionId: 'cb_finn', stars: 1 },
+    ]
+    const { coach } = mergeAll({
+      ...createCoach('x', 'X'),
+      board: {
+        roster,
+        offense: { both: { col: 0, row: 0 } },
+        defense: { both: { col: 0, row: 2 } },
+      },
+    })
+    expect(coach.board.roster.map((r) => r.stars)).toEqual([2])
+    expect(Object.keys(coach.board.offense)).toEqual(['both'])
+    expect(coach.board.defense).toEqual({})
+  })
+
+  it('six copies become one 3-star, even when they covered both sides', () => {
+    const roster: AthleteInstance[] = Array.from({ length: 6 }, (_, i) => ({
+      instanceId: `c${i}`,
+      definitionId: 'wr_lane',
+      stars: 1 as const,
+    }))
+    const { coach } = mergeAll({
+      ...createCoach('x', 'X'),
+      board: {
+        roster,
+        offense: { c0: { col: 0, row: 0 } },
+        defense: { c1: { col: 0, row: 2 } },
+      },
+    })
+    expect(coach.board.roster).toHaveLength(1)
+    expect(coach.board.roster[0]!.stars).toBe(3)
+    const sides = [coach.board.offense, coach.board.defense].filter((side) => Object.keys(side).length > 0)
+    expect(sides).toHaveLength(1)
+  })
+
   it('two 2-stars become a 3-star', () => {
     const roster: AthleteInstance[] = [
       { instanceId: 'a', definitionId: 'wr_lane', stars: 2 },
