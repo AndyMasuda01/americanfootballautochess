@@ -204,13 +204,13 @@ function isDef(id: string): id is DefCall {
 
 /** Mean measured net of this offense call against the defenses the opponent left on. */
 function offenseEdge(id: OffCall, defenses: DefCall[]): number {
-  const vs = defenses.length ? defenses : DEFENSE_CALL_IDS
+  const vs: readonly DefCall[] = defenses.length ? defenses : DEFENSE_CALL_IDS
   return vs.reduce((sum, def) => sum + CALL_EDGE[id][def], 0) / vs.length
 }
 
 /** Mean points this defense allows to the offenses the opponent left on. Lower is better. */
 function defenseAllowed(id: DefCall, offenses: OffCall[]): number {
-  const vs = offenses.length ? offenses : OFFENSE_CALL_IDS
+  const vs: readonly OffCall[] = offenses.length ? offenses : OFFENSE_CALL_IDS
   return vs.reduce((sum, off) => sum + CALL_EDGE[off][id], 0) / vs.length
 }
 
