@@ -21,7 +21,7 @@ const KEY_HARD = 70
 const KEY_SOFT = 60
 /** Face crop as fractions of the source square (all art is a centered three-quarter bust). */
 const FACE_BOX = { cx: 0.405, cy: 0.4, r: 0.165 }
-/** Helmet crown stripe, matching the shop rarity colors in src/data/athletes.ts. */
+/** Helmet stripe and jersey trim, matching the shop rarity colors in src/data/athletes.ts. */
 const TIER_STRIPE = {
   1: [0x9a, 0xa3, 0xad],
   2: [0x3f, 0xbf, 0x5f],
@@ -139,6 +139,132 @@ export function recolorCrownStripe(data, w, h, channels, rgb) {
   return count
 }
 
+function isSkin(r, g, b) {
+  const h = hue(r, g, b)
+  return h >= 8 && h <= 45 && sat(r, g, b) >= 0.18 && sat(r, g, b) <= 0.75 && luma(r, g, b) >= 50 && luma(r, g, b) <= 215 && r > b + 12
+}
+
+function isFootball(r, g, b) {
+  const h = hue(r, g, b)
+  const L = luma(r, g, b)
+  return h >= 5 && h <= 22 && L > 25 && L < 150 && sat(r, g, b) > 0.4 && r > g + 18 && g > b
+}
+
+function isJerseyWhite(r, g, b) {
+  return !isBackdrop(r, g, b) && luma(r, g, b) > 185 && sat(r, g, b) < 0.12
+}
+
+/** Blue, red, purple and green trim. Yellow and orange are handled as warm trim. */
+function isChromaInk(r, g, b) {
+  if (isBackdrop(r, g, b) || isJerseyWhite(r, g, b) || isSkin(r, g, b) || isFootball(r, g, b)) return false
+  const h = hue(r, g, b)
+  const L = luma(r, g, b)
+  const S = sat(r, g, b)
+  if (h >= 12 && h <= 55) return false
+  if (S > 0.28 && L > 16 && L < 245) return true
+  return L >= 16 && L < 140 && S < 0.42
+}
+
+/** Gold and orange numbers read as skin, so they are split out and kept off the face. */
+function isWarmTrim(r, g, b) {
+  if (isBackdrop(r, g, b) || isJerseyWhite(r, g, b) || isFootball(r, g, b)) return false
+  const h = hue(r, g, b)
+  const L = luma(r, g, b)
+  const S = sat(r, g, b)
+  return h >= 12 && h <= 55 && S >= 0.22 && L >= 28 && L <= 240 && r > b + 8
+}
+
+/**
+ * Paints the jersey number and stripes the rarity color. The white shirt, skin,
+ * helmet and football stay. Shading on the trim is kept.
+ */
+function touchesBackdrop(data, w, h, channels, x, y) {
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const xx = x + dx
+    const yy = y + dy
+    if (xx < 0 || yy < 0 || xx >= w || yy >= h) return true
+    const i = (yy * w + xx) * channels
+    if (isBackdrop(data[i], data[i + 1], data[i + 2])) return true
+  }
+  return false
+}
+
+function nearWhiteJersey(data, w, h, channels, x, y, yMin) {
+  for (let dy = -4; dy <= 4; dy++) {
+    for (let dx = -4; dx <= 4; dx++) {
+      const xx = x + dx
+      const yy = y + dy
+      if (xx < 0 || yy < yMin || xx >= w || yy >= h) continue
+      const i = (yy * w + xx) * channels
+      if (isJerseyWhite(data[i], data[i + 1], data[i + 2])) return true
+    }
+  }
+  return false
+}
+
+function dye(data, i, r, g, b, rgb) {
+  const rel = Math.min(0.95, Math.max(0.45, luma(r, g, b) / 190))
+  data[i] = Math.round(rgb[0] * rel)
+  data[i + 1] = Math.round(rgb[1] * rel)
+  data[i + 2] = Math.round(rgb[2] * rel)
+}
+
+function floodTrim(data, w, h, channels, rgb, accept, yMin, abandonAbove) {
+  const seen = new Uint8Array(w * h)
+  let count = 0
+  for (let y = yMin; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p0 = y * w + x
+      if (seen[p0]) continue
+      const i0 = p0 * channels
+      const r0 = data[i0]
+      const g0 = data[i0 + 1]
+      const b0 = data[i0 + 2]
+      if (!accept(r0, g0, b0) || touchesBackdrop(data, w, h, channels, x, y)) continue
+      if (!nearWhiteJersey(data, w, h, channels, x, y, yMin)) continue
+      const stack = [x, y]
+      const painted = []
+      let abandon = false
+      while (stack.length) {
+        const yy = stack.pop()
+        const xx = stack.pop()
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue
+        const p = yy * w + xx
+        if (seen[p]) continue
+        seen[p] = 1
+        const i = p * channels
+        const r = data[i]
+        const g = data[i + 1]
+        const b = data[i + 2]
+        if (!accept(r, g, b) || touchesBackdrop(data, w, h, channels, xx, yy)) continue
+        if (abandonAbove !== null && yy < abandonAbove) abandon = true
+        painted.push(i, r, g, b)
+        dye(data, i, r, g, b, rgb)
+        stack.push(xx + 1, yy, xx - 1, yy, xx, yy + 1, xx, yy - 1)
+      }
+      if (abandon) {
+        for (let n = 0; n < painted.length; n += 4) {
+          const i = painted[n]
+          data[i] = painted[n + 1]
+          data[i + 1] = painted[n + 2]
+          data[i + 2] = painted[n + 3]
+        }
+      } else {
+        count += painted.length / 4
+      }
+    }
+  }
+  return count
+}
+
+export function recolorJersey(data, w, h, channels, rgb) {
+  const yMin = Math.round(h * 0.46)
+  const faceLine = Math.round(h * 0.5)
+  const warm = floodTrim(data, w, h, channels, rgb, isWarmTrim, yMin, faceLine)
+  const chroma = floodTrim(data, w, h, channels, rgb, isChromaInk, yMin, null)
+  return warm + chroma
+}
+
 async function athleteCosts() {
   const src = await readFile(path.join(ROOT, 'src/data/athletes.ts'), 'utf8')
   const costs = {}
@@ -182,7 +308,10 @@ export function keyMagenta(data, w, h) {
 async function keyed(file, tier) {
   const { data, info } = await sharp(file).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   const stripe = TIER_STRIPE[tier]
-  if (stripe) recolorCrownStripe(data, info.width, info.height, 4, stripe)
+  if (stripe) {
+    recolorJersey(data, info.width, info.height, 4, stripe)
+    recolorCrownStripe(data, info.width, info.height, 4, stripe)
+  }
   keyMagenta(data, info.width, info.height)
   return { data, info }
 }

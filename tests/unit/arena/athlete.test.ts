@@ -57,7 +57,7 @@ describe('per-position builds', () => {
     expect(ATHLETE_LOOKS.te_brock).toMatchObject({ number: 88, facial: 2 })
     expect(ATHLETE_LOOKS.ol_gus).toMatchObject({ number: 71, hair: '#e0a84a', facial: 2, eyeBlack: 'bar' })
     expect(ATHLETE_LOOKS.dl_atlas).toMatchObject({ number: 99, expression: 1, facial: 0 })
-    expect(ATHLETE_LOOKS.lb_rook).toMatchObject({ number: 54, mustache: true, facial: 0 })
+    expect(ATHLETE_LOOKS.lb_rook).toMatchObject({ number: 54, skin: '#74361d', mustache: false, facial: 0 })
     expect(ATHLETE_LOOKS.cb_jett).toMatchObject({ number: 24, eyeBlack: 'wing' })
     expect(ATHLETE_LOOKS.s_dash).toMatchObject({ number: 21, facial: 0, visor: false })
     expect(ATHLETE_LOOKS.k_banks).toMatchObject({ number: 3, freckles: true, hair: '#b85a32' })

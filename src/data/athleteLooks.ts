@@ -88,7 +88,7 @@ const PORTRAIT_LOOK: Record<Position, Omit<AthleteLook, 'build' | 'headScale' | 
   TE: { skin: '#8d5a32', hair: '#1a120e', number: 88, visor: false, eyeBlack: false, facial: 2, expression: 0, mustache: false, freckles: false },
   OL: { skin: '#f0c9a0', hair: '#e0a84a', number: 71, visor: false, eyeBlack: 'bar', facial: 2, expression: 0, mustache: false, freckles: false },
   DL: { skin: '#4a2c1c', hair: '#1a120e', number: 99, visor: false, eyeBlack: false, facial: 0, expression: 1, mustache: false, freckles: false },
-  LB: { skin: '#c4926a', hair: '#4a3018', number: 54, visor: false, eyeBlack: false, facial: 0, expression: 0, mustache: true, freckles: false },
+  LB: { skin: '#74361d', hair: '#1a120e', number: 54, visor: false, eyeBlack: false, facial: 0, expression: 0, mustache: false, freckles: false },
   CB: { skin: '#d9a06a', hair: '#3a2414', number: 24, visor: false, eyeBlack: 'wing', facial: 0, expression: 0, mustache: false, freckles: false },
   S: { skin: '#e0b48a', hair: '#1a120e', number: 21, visor: false, eyeBlack: false, facial: 0, expression: 0, mustache: false, freckles: false },
   K: { skin: '#f3d0b4', hair: '#b85a32', number: 3, visor: false, eyeBlack: false, facial: 0, expression: 0, mustache: false, freckles: true },
