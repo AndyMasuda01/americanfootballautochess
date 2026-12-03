@@ -69,7 +69,11 @@ describe('practice tutorial', () => {
 
     state = apply(state, { type: 'setCall', side: 'defense', playCallId: 'call_blitz_arena' })
     expect(currentTutorialStep(state)?.id).toBe('calls')
-    expect(currentTutorialStep(state)?.body).toMatch(/Switch to Offense/)
+    expect(currentTutorialStep(state)?.body).toMatch(/second play/)
+    state = apply(state, { type: 'setCall', side: 'defense', playCallId: 'call_cover3' })
+    expect(currentTutorialStep(state)?.body).toMatch(/two coverages/)
+    state = apply(state, { type: 'setCall', side: 'defense', playCallId: 'call_cover3' })
+    expect(currentTutorialStep(state)?.body).toMatch(/second play/)
     state = apply(state, { type: 'setCall', side: 'offense', playCallId: 'call_four_verts' })
     expect(currentTutorialStep(state)?.id).toBe('ready')
 

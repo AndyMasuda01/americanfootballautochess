@@ -1,6 +1,7 @@
 import type { MatchControllerState } from '../app/matchController.ts'
 import type { MatchAction } from '../app/matchReducer.ts'
 import { ATHLETE_BY_ID } from '../data/athletes.ts'
+import { selectedCalls } from '../sim/calls.ts'
 import { fitLabel, roleFit, roleForHex } from '../sim/hex.ts'
 import { isPlaced } from '../sim/formation.ts'
 import type { Hex, ShopState, Side } from '../sim/types.ts'
@@ -131,16 +132,24 @@ export function currentTutorialStep(state: MatchControllerState): TutorialStep |
       spotlight: !onDefense ? 'side-defense' : cb ? null : offerTestId(state, CORNER),
     }
   }
-  const coach = human(state)
-  const defenseCalled = coach.defensePlayCallId !== START_DEFENSE_CALL
-  const offenseCalled = coach.offensePlayCallId !== START_OFFENSE_CALL
+  const defenseIds = selectedCalls(human(state), 'defense')
+  const offenseIds = selectedCalls(human(state), 'offense')
+  const defenseCalled = defenseIds.length >= 2
+  const offenseCalled = offenseIds.length >= 2
   if (state.phase === 'prep' && (!defenseCalled || !offenseCalled)) {
+    const ids = defenseCalled ? offenseIds : defenseIds
+    const starter = defenseCalled ? START_OFFENSE_CALL : START_DEFENSE_CALL
+    const kept = ids.length === 1 && ids[0] === starter
     return {
       id: 'calls',
       title: defenseCalled ? 'Call the offense' : 'Call the defense',
       body: defenseCalled
-        ? 'Switch to Offense and pick a play. Mesh is on now. Leave on every play you want. Chip runs whichever snap comes up.'
-        : 'Pick a coverage. Cover 3 is on now. Leave on every call you want. Each snap picks one.',
+        ? kept
+          ? 'Mesh is on. Tap a second play and leave both lit. Each snap picks one of them.'
+          : 'Leave two plays lit. Tap another one. Each snap picks one of the calls you leave on.'
+        : kept
+          ? 'Cover 3 is on. Tap a second coverage and leave both lit. Each snap picks one of them.'
+          : 'Leave two coverages lit. Tap another one. Each snap picks one of the calls you leave on.',
       spotlight: 'playcaller',
     }
   }

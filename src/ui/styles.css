@@ -1087,12 +1087,6 @@ button {
 .tutorial p {
   margin: 0;
 }
-.tutorial--aside {
-  left: auto;
-  right: 260px;
-  transform: none;
-  width: min(280px, calc(100% - 280px));
-}
 .tutorial-spot {
   position: fixed;
   pointer-events: none;

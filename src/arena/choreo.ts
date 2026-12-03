@@ -113,8 +113,21 @@ export function beatFor(a: ActionEvent, reducedMotion = false): Beat {
   return base
 }
 
+/** A lone juke. Each further juke on the same play steps up from here. */
+const JUKE_CROWD = 0.65
+/** Small enough that a long streak still sits under a score (0.95). */
+const JUKE_CROWD_STEP = 0.04
+const JUKE_CROWD_CAP = 0.88
+
 export function beatsFor(play: Pick<PlayResolution, 'actions'>, reducedMotion = false): Beat[] {
-  return play.actions.map((a) => beatFor(a, reducedMotion))
+  const beats = play.actions.map((a) => beatFor(a, reducedMotion))
+  let jukes = 0
+  for (const b of beats) {
+    if (b.kind !== 'juke') continue
+    b.crowd = Math.min(JUKE_CROWD_CAP, JUKE_CROWD + jukes * JUKE_CROWD_STEP)
+    jukes++
+  }
+  return beats
 }
 
 /** The beat that defines the play (for stingers, replays and the camera). */
@@ -132,19 +145,56 @@ export function climaxBeat(beats: Beat[]): Beat | null {
 
 export type Segment = 'presnap' | 'live' | 'whistle' | 'celebrate' | 'replay'
 
+/** One instant-replay window, in sim seconds, played at `rate`. */
+export type ReplayClip = { from: number; to: number; rate: number }
+
 export type PlayTimeline = {
   /** Segment boundaries in presentation seconds (scaled by playback speed by the director). */
-  segments: { name: Segment; start: number; end: number }[]
+  segments: { name: Segment; start: number; end: number; replay: number | null }[]
   total: number
-  replay: { from: number; to: number; rate: number } | null
+  /** Juke sequence first, then the scoring replay, when both apply. */
+  replays: ReplayClip[]
   celebration: boolean
 }
 
 export type TimelineOptions = { firstPlay: boolean; replays: boolean; reducedMotion: boolean; rate?: number }
 
-/** Highlight plays: scores, turnovers, sacks and 20+ yard gains earn a celebration and an instant replay. */
+/** Scores, turnovers, sacks, made kicks, and long gains. Long gains celebrate nothing by themselves. */
 export function isHighlight(play: Pick<PlayResolution, 'touchdown' | 'interception' | 'fumble' | 'sack' | 'yards' | 'fgMade'>): boolean {
   return play.touchdown || play.interception || play.fumble || play.sack || play.yards >= 20 || play.fgMade
+}
+
+const BIG_GAIN = 20
+/** Sim seconds that must sit between the juke replay and the score replay before they are two cuts. */
+const REPLAY_SPLIT_GAP = 2
+
+/** Replays worth showing. A long run with one move does not qualify. Close jukes and a score share one replay so the same stretch is not shown twice. */
+function replayClips(play: PlayResolution, beats: Beat[], opts: TimelineOptions): ReplayClip[] {
+  if (!opts.replays || opts.reducedMotion) return []
+  const P = RULES.presentation
+  const clips: ReplayClip[] = []
+  const jukes = beats.filter((b) => b.kind === 'juke').sort((a, b) => a.t - b.t)
+  if (jukes.length >= 2 && (play.touchdown || play.yards >= BIG_GAIN)) {
+    const first = jukes[0]!
+    const last = jukes[jukes.length - 1]!
+    const from = Math.max(0, first.t - 0.4)
+    let to = Math.min(play.duration, last.t + 0.55)
+    const td = beats.find((b) => b.kind === 'td')
+    if (td) to = Math.min(to, Math.max(from + 0.35, td.t - 0.2))
+    if (to > from + 0.2) clips.push({ from, to, rate: P.replayRate })
+  }
+  const climax = climaxBeat(beats)
+  if (climax && (play.touchdown || play.interception || play.fumble || play.sack || play.fgMade)) {
+    clips.push({
+      from: Math.max(0, climax.t - P.replayWindowS),
+      to: Math.min(play.duration, climax.t + 0.6),
+      rate: P.replayRate,
+    })
+  }
+  if (clips.length < 2) return clips
+  const [earlier, later] = clips[0]!.from <= clips[1]!.from ? [clips[0]!, clips[1]!] : [clips[1]!, clips[0]!]
+  if (later.from - earlier.to >= REPLAY_SPLIT_GAP) return [earlier, later]
+  return [{ from: Math.min(earlier.from, later.from), to: Math.max(earlier.to, later.to), rate: earlier.rate }]
 }
 
 export function buildTimeline(play: PlayResolution, opts: TimelineOptions): PlayTimeline {
@@ -152,30 +202,25 @@ export function buildTimeline(play: PlayResolution, opts: TimelineOptions): Play
   const rate = opts.rate ?? 1
   const presnap = (opts.firstPlay ? P.presnapMs : P.presnapTrimMs) / 1000
   const live = play.duration / rate
-  const highlight = isHighlight(play)
-  const celebration = highlight && (play.touchdown || play.fumble || play.fgMade)
-  const climax = climaxBeat(beatsFor(play))
-  const replay =
-    opts.replays && highlight && climax && !opts.reducedMotion
-      ? { from: Math.max(0, climax.t - P.replayWindowS), to: Math.min(play.duration, climax.t + 0.6), rate: P.replayRate }
-      : null
+  const celebration = (play.touchdown || play.fumble || play.fgMade)
+  const replays = replayClips(play, beatsFor(play), opts)
   // A made kick cuts straight to the replay once it is through. The whistle and celebration would keep the ball on screen.
-  const cutToReplay = play.fgMade && replay !== null
+  const cutToReplay = play.fgMade && replays.length > 0
   const celebrate = cutToReplay ? 0 : celebration ? (opts.reducedMotion ? 1.2 : P.celebrationMs / 1000) : 0
   const whistle = cutToReplay ? 0 : P.whistleMs / 1000
   const segments: PlayTimeline['segments'] = []
   let t = 0
-  const push = (name: Segment, len: number) => {
+  const push = (name: Segment, len: number, replay: number | null = null) => {
     if (len <= 0) return
-    segments.push({ name, start: t, end: t + len })
+    segments.push({ name, start: t, end: t + len, replay })
     t += len
   }
   push('presnap', presnap)
   push('live', live)
   push('whistle', whistle)
   push('celebrate', celebrate)
-  if (replay) push('replay', (replay.to - replay.from) / replay.rate)
-  return { segments, total: t, replay, celebration }
+  replays.forEach((clip, i) => push('replay', (clip.to - clip.from) / clip.rate, i))
+  return { segments, total: t, replays, celebration }
 }
 
 const ONLINE_RATE = 1
@@ -263,8 +308,8 @@ function walkPlay(play: PlayResolution, firstPlay: boolean, budget: number): { p
 }
 
 /** Where we are inside a timeline at presentation time `pt`. */
-export function segmentAt(tl: PlayTimeline, pt: number): { name: Segment; local: number; length: number } {
-  for (const s of tl.segments) if (pt < s.end) return { name: s.name, local: pt - s.start, length: s.end - s.start }
+export function segmentAt(tl: PlayTimeline, pt: number): { name: Segment; local: number; length: number; replay: number | null } {
+  for (const s of tl.segments) if (pt < s.end) return { name: s.name, local: pt - s.start, length: s.end - s.start, replay: s.replay }
   const last = tl.segments.at(-1)!
-  return { name: last.name, local: last.end - last.start, length: last.end - last.start }
+  return { name: last.name, local: last.end - last.start, length: last.end - last.start, replay: last.replay }
 }

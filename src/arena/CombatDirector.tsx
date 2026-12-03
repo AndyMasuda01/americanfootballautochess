@@ -168,7 +168,7 @@ export function CombatDirector(props: DirectorProps) {
   const phys = useRef({ ball: new LooseBall(), active: false, spiked: false, lastT: 0, spin: 0 })
   const tuck = useRef(new Map<string, number>())
 
-  const clock = useRef({ pt: 0, freeze: 0, fired: new Set<number>(), lastSeg: '' as Segment | '', punchUntil: -1, qbUntil: -1, done: false })
+  const clock = useRef({ pt: 0, freeze: 0, fired: new Set<number>(), lastSeg: '' as Segment | '', replayIx: null as number | null, punchUntil: -1, qbUntil: -1, done: false })
   useEffect(() => {
     const resume = playIndex === startPlay ? Math.max(0, props.initialPt ?? 0) : 0
     const fired = new Set<number>()
@@ -181,7 +181,7 @@ export function CombatDirector(props: DirectorProps) {
         if (b.t <= simT + 1e-6) fired.add(i)
       })
     }
-    clock.current = { pt: resume, freeze: 0, fired, lastSeg: '', punchUntil: -1, qbUntil: -1, done: false }
+    clock.current = { pt: resume, freeze: 0, fired, lastSeg: '', replayIx: null, punchUntil: -1, qbUntil: -1, done: false }
     trailPts.current = []
     Object.assign(phys.current, { active: false, spiked: false, lastT: 0, spin: 0 })
   }, [play, playIndex, startPlay, props.initialPt, timeline, beats, rate])
@@ -284,10 +284,11 @@ export function CombatDirector(props: DirectorProps) {
     } else if (seg.name === 'live') {
       simT = Math.min(play.duration, seg.local * rate)
       phase = 'live'
-    } else if (seg.name === 'replay' && timeline.replay) {
-      simT = timeline.replay.from + seg.local * timeline.replay.rate
+    } else if (seg.name === 'replay' && seg.replay !== null) {
+      const clip = timeline.replays[seg.replay]!
+      simT = clip.from + seg.local * clip.rate
       phase = 'live'
-      animRate = timeline.replay.rate
+      animRate = clip.rate
     } else {
       simT = play.duration + seg.local
       phase = seg.name === 'celebrate' ? 'celebrate' : 'whistle'
@@ -312,6 +313,14 @@ export function CombatDirector(props: DirectorProps) {
 
     // Ball ownership this frame: the sim's holder, unless the ball was spiked or has gone loose.
     const P = phys.current
+    const replayCut = seg.replay !== null && c.replayIx !== null && seg.replay !== c.replayIx
+    if (seg.replay !== c.replayIx) {
+      c.replayIx = seg.replay
+      trailPts.current = []
+      P.lastT = simT
+      P.active = false
+      P.spiked = false
+    }
     if (phase === 'presnap' || simT < P.lastT - 1e-3) {
       P.active = false
       P.spiked = false
@@ -476,7 +485,10 @@ export function CombatDirector(props: DirectorProps) {
         cam.focus.set(px, GOAL_POST.crossbar, pz)
       } else {
         cam.mode = 'replay'
-        cam.focus.lerp(bp, Math.min(1, dt * 6))
+        if (replayCut) {
+          cam.focus.copy(bp)
+          cam.cut += 1
+        } else cam.focus.lerp(bp, Math.min(1, dt * 6))
       }
     } else if (seg.name === 'celebrate' && scoredBy) {
       cam.mode = 'orbit'

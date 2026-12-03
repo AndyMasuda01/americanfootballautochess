@@ -322,7 +322,8 @@ describe('play resolver', () => {
           const names = tl.segments.map((s) => s.name)
           if (names.includes('whistle') || names.includes('celebrate')) problems.push(`make lingers before the replay from ${fieldPosition}`)
           if (names.at(-1) !== 'replay') problems.push(`make does not cut to the replay from ${fieldPosition}`)
-          if (tl.replay && fg && tl.replay.to < fg.t + 0.15) problems.push(`replay cuts before the ball is through from ${fieldPosition}`)
+          const replay = tl.replays[0]
+          if (replay && fg && replay.to < fg.t + 0.15) problems.push(`replay cuts before the ball is through from ${fieldPosition}`)
         }
       }
     }

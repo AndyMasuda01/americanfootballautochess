@@ -8,10 +8,10 @@ import type { FxBus } from './fxBus.ts'
 export type CameraMode = 'prep' | 'broadcast' | 'follow' | 'punch' | 'orbit' | 'replay' | 'goal' | 'qb' | 'summary'
 
 /** Mutable camera intent written by the director every frame (no React re-render). */
-export type CameraIntent = { mode: CameraMode; focus: THREE.Vector3; time: number; side: 1 | -1 }
+export type CameraIntent = { mode: CameraMode; focus: THREE.Vector3; time: number; side: 1 | -1; cut: number }
 
 export function makeCameraIntent(): CameraIntent {
-  return { mode: 'prep', focus: new THREE.Vector3(0, 0, 0), time: 0, side: 1 }
+  return { mode: 'prep', focus: new THREE.Vector3(0, 0, 0), time: 0, side: 1, cut: 0 }
 }
 
 const desiredPos = new THREE.Vector3()
@@ -83,6 +83,7 @@ export function CameraRig({ intent, bus }: { intent: React.MutableRefObject<Came
   const look = useRef(new THREE.Vector3(0, 0, 0))
   const shake = useRef(0)
   const lastMode = useRef<CameraMode>('prep')
+  const lastCut = useRef(0)
   const initialized = useRef(false)
 
   useEffect(() => bus.on((e) => e.type === 'shake' && (shake.current = Math.min(1.2, shake.current + e.amount))), [bus])
@@ -91,8 +92,11 @@ export function CameraRig({ intent, bus }: { intent: React.MutableRefObject<Came
     const dt = Math.min(rawDt, 0.05)
     const cam = camera as THREE.PerspectiveCamera
     const s = shot(intent.current, size.width / Math.max(1, size.height))
-    const cut = intent.current.mode !== lastMode.current && (cutsIn(intent.current.mode) || cutsIn(lastMode.current))
+    const cut =
+      (intent.current.mode !== lastMode.current && (cutsIn(intent.current.mode) || cutsIn(lastMode.current))) ||
+      intent.current.cut !== lastCut.current
     lastMode.current = intent.current.mode
+    lastCut.current = intent.current.cut
     if (!initialized.current || cut) {
       cam.position.copy(s.pos)
       look.current.copy(s.look)

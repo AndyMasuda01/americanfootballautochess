@@ -50,6 +50,17 @@ describe('choreography beats', () => {
     }
   })
 
+  it('each consecutive juke raises the crowd a little, and stays under a score', () => {
+    const beats = beatsFor({ actions: [ev('juke', 1), ev('juke', 2), ev('juke', 3), ev('juke', 4), ev('td', 5)] })
+    const jukes = beats.filter((b) => b.kind === 'juke').map((b) => b.crowd)
+    expect(jukes[0]).toBe(0.65)
+    expect(jukes[1]! - jukes[0]!).toBeCloseTo(0.04)
+    expect(jukes[2]! - jukes[1]!).toBeCloseTo(0.04)
+    expect(Math.max(...jukes)).toBeLessThan(beats.find((b) => b.kind === 'td')!.crowd)
+    const capped = beatsFor({ actions: Array.from({ length: 12 }, (_, i) => ev('juke', i)) })
+    expect(Math.max(...capped.map((b) => b.crowd))).toBeLessThan(0.95)
+  })
+
   it('climax picks the defining moment', () => {
     expect(climaxBeat(beatsFor({ actions: [ev('snap', 0), ev('catch', 1), ev('tackle', 2), ev('whistle', 2.5)] }))?.kind).toBe('tackle')
     expect(climaxBeat(beatsFor({ actions: [ev('snap', 0), ev('catch', 1), ev('td', 3)] }))?.kind).toBe('td')
@@ -74,24 +85,59 @@ describe('play timeline', () => {
     }
   })
 
-  it('highlights get a replay window around the climax; routine plays do not', () => {
-    const hi = plays.filter((p) => isHighlight(p))
-    const lo = plays.filter((p) => !isHighlight(p))
-    expect(hi.length).toBeGreaterThan(0)
-    expect(lo.length).toBeGreaterThan(0)
-    for (const p of hi) {
+  it('a long run replays only when several jukes set it up, and a score gets its own replay after', () => {
+    const opts = { firstPlay: false, replays: true, reducedMotion: false } as const
+    const scripted = (actions: ActionEvent[], yards: number, touchdown = false): PlayResolution =>
+      ({ yards, touchdown, interception: false, fumble: false, sack: false, fgMade: false, duration: 8, actions }) as PlayResolution
+    const far = scripted([ev('handoff', 0.4), ev('juke', 2), ev('tackle', 6)], 30)
+    expect(buildTimeline(far, opts).replays).toEqual([])
+    const moves = scripted([ev('handoff', 0.4), ev('juke', 2), ev('juke', 3.4), ev('tackle', 6.5)], 30)
+    const jukeOnly = buildTimeline(moves, opts)
+    expect(jukeOnly.replays).toHaveLength(1)
+    expect(jukeOnly.replays[0]!.from).toBeLessThanOrEqual(2)
+    expect(jukeOnly.replays[0]!.to).toBeGreaterThanOrEqual(3.4)
+    expect(jukeOnly.replays[0]!.to).toBeLessThan(5)
+    const score = scripted([ev('handoff', 0.4), ev('juke', 2), ev('juke', 3.4), ev('td', 4.6)], 40, true)
+    const once = buildTimeline(score, opts)
+    expect(once.replays).toHaveLength(1)
+    expect(once.replays[0]!.from).toBeLessThanOrEqual(2)
+    expect(once.replays[0]!.to).toBeGreaterThan(4.6)
+    const farScore = scripted([ev('handoff', 0.3), ev('juke', 1.2), ev('juke', 2), ev('td', 7.8)], 50, true)
+    const both = buildTimeline(farScore, opts)
+    expect(both.replays).toHaveLength(2)
+    expect(both.replays[1]!.from - both.replays[0]!.to).toBeGreaterThanOrEqual(2)
+    expect(both.replays[0]!.to).toBeLessThan(3)
+    expect(both.replays[1]!.from).toBeLessThan(7.8)
+    expect(both.replays[1]!.to).toBeGreaterThan(7.8)
+    expect(both.segments.filter((s) => s.name === 'replay').map((s) => s.replay)).toEqual([0, 1])
+    const plainScore = scripted([ev('catch', 2), ev('td', 4)], 15, true)
+    expect(buildTimeline(plainScore, opts).replays).toHaveLength(1)
+  })
+
+  it('scores, turnovers and sacks still replay; a plain gain does not', () => {
+    const wants = (p: PlayResolution) => {
+      const jukes = p.actions.filter((a) => a.kind === 'juke').length
+      return p.touchdown || p.interception || p.fumble || p.sack || p.fgMade || (jukes >= 2 && (p.touchdown || p.yards >= 20))
+    }
+    const shown = plays.filter(wants)
+    const hidden = plays.filter((p) => !wants(p))
+    expect(shown.length).toBeGreaterThan(0)
+    expect(hidden.length).toBeGreaterThan(0)
+    for (const p of shown) {
       const tl = buildTimeline(p, { firstPlay: false, replays: true, reducedMotion: false })
-      expect(tl.replay).not.toBeNull()
-      expect(tl.replay!.from).toBeGreaterThanOrEqual(0)
-      expect(tl.replay!.to).toBeLessThanOrEqual(p.duration + 1e-6)
+      expect(tl.replays.length).toBeGreaterThan(0)
+      for (const clip of tl.replays) {
+        expect(clip.from).toBeGreaterThanOrEqual(0)
+        expect(clip.to).toBeLessThanOrEqual(p.duration + 1e-6)
+      }
       expect(tl.segments.at(-1)!.name).toBe('replay')
     }
-    for (const p of lo) expect(buildTimeline(p, { firstPlay: false, replays: true, reducedMotion: false }).replay).toBeNull()
+    for (const p of hidden) expect(buildTimeline(p, { firstPlay: false, replays: true, reducedMotion: false }).replays).toEqual([])
   })
 
   it('replays can be turned off; faster rate shortens the live segment', () => {
     const p = plays.find((x) => isHighlight(x))!
-    expect(buildTimeline(p, { firstPlay: false, replays: false, reducedMotion: false }).replay).toBeNull()
+    expect(buildTimeline(p, { firstPlay: false, replays: false, reducedMotion: false }).replays).toEqual([])
     const a = buildTimeline(p, { firstPlay: false, replays: false, reducedMotion: false, rate: 1 })
     const b = buildTimeline(p, { firstPlay: false, replays: false, reducedMotion: false, rate: RULES.presentation.opponentSeriesRate })
     const live = (tl: typeof a) => tl.segments.find((s) => s.name === 'live')!
